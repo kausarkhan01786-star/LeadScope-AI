@@ -333,6 +333,21 @@ try {
       assert.equal(result.status, 'invalid-source')
       assert.deepEqual(result.emails.fields, [])
     },
+    async function credentialedHttpAndMismatchedSourceUrlsAreRejected() {
+      for (const sourceUrl of [
+        'https://user:password@demo.leadscope.test/contact',
+        'https://user@demo.leadscope.test/contact',
+        'http://demo.leadscope.test/contact',
+        'https://other.example.test/contact',
+      ]) {
+        const result = extractContactsFromPage({
+          ...snapshot,
+          sourceUrl,
+        }, 'contact-page', scannedAt)
+        assert.equal(result.status, 'invalid-source', sourceUrl)
+        assert.deepEqual(result.emails.fields, [], sourceUrl)
+      }
+    },
     async function pageTypeMismatchIsRejected() {
       const result = extractContactsFromPage({
         ...snapshot,

@@ -62,7 +62,7 @@ export const websitePolicyRules: readonly WebsitePolicyRule[] = [
 ]
 
 const PRIVATE_ROUTE_PATTERN =
-  /(?:^|\/)(?:account|admin|auth|billing|checkout|dashboard|inbox|login|messages|oauth|password|profile|register|reset|settings|sign-in|sign-up|signin|signup|sso)(?:\/|$)/i
+  /(?:^|\/)(?:account|admin|auth|billing|checkout|dashboard|inbox|login|members?|messages|my-(?:account|dashboard|profile|settings)|oauth|orders|password|portal|private|profile|register|reset|settings|sign-in|sign-up|signin|signup|sso|workspace)(?:\/|$)/i
 
 const genericRestrictions = [
   'Scanning is manual and user-triggered.',

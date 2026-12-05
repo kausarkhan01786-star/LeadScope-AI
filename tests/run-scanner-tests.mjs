@@ -56,7 +56,11 @@ function mockDocument(fixture) {
       mockElement('h2', heading, '', true)),
   ]
   const links = fixture.visibleLinks.map((text) => mockElement('a', text))
-  const controls = [...links]
+  const controls = [
+    ...links,
+    ...(fixture.authenticatedControls ?? []).map((label) =>
+      mockElement('button', label)),
+  ]
   const passwordFields = fixture.passwordField
     ? [mockElement('input')]
     : []
@@ -331,6 +335,9 @@ try {
       for (const sourceUrl of [
         'https://alpha.example.test/account/profile',
         'https://alpha.example.test/#/dashboard',
+        'https://alpha.example.test/members/orders',
+        'https://alpha.example.test/#/my-account',
+        'https://alpha.example.test/private/portal',
       ]) {
         const fixture = { ...publicFixture, sourceUrl }
         const mock = createDependencies(fixture)
@@ -341,15 +348,57 @@ try {
         assert.equal(mock.informationReads, 0)
       }
     },
+    async function authenticatedAccountControlsStopBeforeDiscoveryButSignInDoesNot() {
+      const authenticated = createDependencies({
+        ...publicFixture,
+        authenticatedControls: ['Switch account'],
+      })
+      const blocked = await runManualScan(authenticated.dependencies)
+      assert.equal(blocked.scanStatus, 'blocked')
+      assert.equal(authenticated.eligibilityReads, 1)
+      assert.equal(authenticated.informationReads, 0)
+
+      const publicBusiness = createDependencies({
+        ...publicFixture,
+        visibleLinks: [...publicFixture.visibleLinks, 'Sign in'],
+      })
+      const allowed = await runManualScan(publicBusiness.dependencies)
+      assert.equal(allowed.scanStatus, 'completed')
+      assert.equal(publicBusiness.informationReads, 1)
+    },
+    async function discoveryReaderRechecksAuthenticatedControls() {
+      const fixture = {
+        ...publicFixture,
+        authenticatedControls: ['Member menu'],
+      }
+      const mock = createDependencies(fixture, {
+        readPageEligibility(expectedOrigin) {
+          return {
+            sourceUrl: fixture.sourceUrl,
+            domain: new URL(fixture.sourceUrl).hostname,
+            expectedOriginMatches: expectedOrigin === new URL(fixture.sourceUrl).origin,
+            pageContext: 'public-candidate',
+            pageTypeMarker: null,
+            reason: null,
+          }
+        },
+      })
+      const result = await runManualScan(mock.dependencies)
+
+      assert.equal(result.scanStatus, 'blocked', JSON.stringify(result))
+      assert.equal(mock.informationReads, 1)
+      assert.equal(result.pageTitle, null)
+      assert.deepEqual(result.extractedFields, [])
+    },
     async function visibleAuthenticationControlsStopBeforePageInformationRead() {
       const fixture = {
         ...privateFixture,
-        sourceUrl: 'https://alpha.example.test/private',
+        sourceUrl: 'https://alpha.example.test/about',
       }
       const mock = createDependencies(fixture)
       const result = await runManualScan(mock.dependencies)
 
-      assert.equal(result.scanStatus, 'blocked')
+      assert.equal(result.scanStatus, 'blocked', JSON.stringify(result))
       assert.equal(result.policy.status, 'blocked')
       assert.equal(mock.eligibilityReads, 1)
       assert.equal(mock.informationReads, 0)

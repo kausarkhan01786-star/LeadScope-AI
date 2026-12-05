@@ -13,9 +13,9 @@ export function readPageDiscoverySnapshot(
   page: Document = document,
 ): PageDiscoverySnapshot {
   const privateRoutePattern =
-    /(?:^|\/)(?:account|admin|auth|billing|checkout|dashboard|inbox|login|messages|oauth|password|profile|register|reset|settings|sign-in|sign-up|signin|signup|sso)(?:\/|$)/i
+    /(?:^|\/)(?:account|admin|auth|billing|checkout|dashboard|inbox|login|members?|messages|my-(?:account|dashboard|profile|settings)|oauth|orders|password|portal|private|profile|register|reset|settings|sign-in|sign-up|signin|signup|sso|workspace)(?:\/|$)/i
   const authenticatedControlPattern =
-    /\b(?:log\s*out|sign\s*out|log\s*off|my\s+account|account(?:\s+settings|\s+menu)?|my\s+profile|profile\s+menu|my\s+dashboard)\b/i
+    /\b(?:log\s*out|sign\s*out|log\s*off|my\s+account|account(?:\s+settings|\s+menu)?|my\s+profile|profile\s+menu|my\s+dashboard|switch\s+(?:account|user)|user\s+menu|member\s+menu)\b/i
   const businessTypes = new Set([
     'organization',
     'localbusiness',
@@ -24,6 +24,10 @@ export function readPageDiscoverySnapshot(
     'restaurant',
     'medicalbusiness',
     'corporation',
+    'dentist',
+    'hotel',
+    'legalservice',
+    'autodealer',
   ])
   const addressProperties = new Set([
     'streetaddress',
@@ -101,7 +105,14 @@ export function readPageDiscoverySnapshot(
   const lastTypeName = (value: string): string =>
     displayTypeName(value).toLowerCase()
   const isBusinessType = (value: string): boolean =>
-    businessTypes.has(lastTypeName(value)) || lastTypeName(value).endsWith('business')
+    businessTypes.has(lastTypeName(value))
+  const hasSchemaType = (
+    record: Record<string, unknown>,
+    expectedType: string,
+  ): boolean =>
+    stringValues(record['@type']).some(
+      (type) => lastTypeName(type) === expectedType.toLowerCase(),
+    )
   const asRecord = (value: unknown): Record<string, unknown> | null =>
     typeof value === 'object' && value !== null && !Array.isArray(value)
       ? value as Record<string, unknown>
@@ -253,6 +264,12 @@ export function readPageDiscoverySnapshot(
   }
 
   const structuredObservations: StructuredDataObservation[] = []
+  const pendingPersonObservations: Array<{
+    record: Record<string, unknown>
+    property: 'email' | 'telephone'
+    type: 'email' | 'phone'
+    path: string
+  }> = []
   let malformedStructuredData = false
   let businessContextEvidence: string | null = null
   const addStructured = (
@@ -294,6 +311,21 @@ export function readPageDiscoverySnapshot(
         `${path}.${property}[${index}]`,
       )
     })
+  }
+  const collectJsonPersonProperty = (
+    record: Record<string, unknown>,
+    property: 'email' | 'telephone',
+    targetType: 'email' | 'phone',
+    path: string,
+  ) => {
+    if (pendingPersonObservations.length < 500) {
+      pendingPersonObservations.push({
+        record,
+        property,
+        type: targetType,
+        path,
+      })
+    }
   }
   const collectJsonBusiness = (
     record: Record<string, unknown>,
@@ -350,7 +382,7 @@ export function readPageDiscoverySnapshot(
       : [record.contactPoint]
     contactPoints.forEach((contactPoint, index) => {
       const point = asRecord(contactPoint)
-      if (!point) {
+      if (!point || !hasSchemaType(point, 'ContactPoint')) {
         return
       }
       const pointPath = `${path}.contactPoint[${index}]`
@@ -359,10 +391,9 @@ export function readPageDiscoverySnapshot(
       collectJsonProperty(point, 'url', 'website', 'ContactPoint', pointPath)
       collectJsonProperty(point, 'sameAs', 'social-link', 'ContactPoint', pointPath)
       const person = asRecord(point.person)
-      if (person && stringValues(person['@type']).some((type) =>
-        lastTypeName(type) === 'person')) {
-        collectJsonProperty(person, 'email', 'email', 'Person', `${pointPath}.person`)
-        collectJsonProperty(person, 'telephone', 'phone', 'Person', `${pointPath}.person`)
+      if (person && hasSchemaType(person, 'Person')) {
+        collectJsonPersonProperty(person, 'email', 'email', `${pointPath}.person`)
+        collectJsonPersonProperty(person, 'telephone', 'phone', `${pointPath}.person`)
       }
     })
   }
@@ -592,6 +623,41 @@ export function readPageDiscoverySnapshot(
     }))
     .filter((link) => link.href)
     .slice(0, 500)
+
+  const visibleSegments = [
+    visibleText,
+    ...links.flatMap((link) => [link.text, link.href]),
+  ]
+  for (const observation of pendingPersonObservations) {
+    const values = stringValues(observation.record[observation.property]).slice(0, 10)
+    values.forEach((value, index) => {
+      const isPresented = observation.type === 'email'
+        ? (() => {
+          const email = value
+            .replace(/^mailto:/i, '')
+            .split('?')[0]
+            ?.trim()
+            .toLowerCase() ?? ''
+          return email.length > 0 && visibleSegments.some((segment) =>
+            segment.toLowerCase().includes(email))
+        })()
+        : (() => {
+          const digits = value.replace(/\D/g, '')
+          return digits.length >= 7 && visibleSegments.some((segment) =>
+            segment.replace(/\D/g, '').includes(digits))
+        })()
+      if (isPresented) {
+        addStructured(
+          observation.type,
+          value,
+          'Person',
+          'json-ld',
+          `${observation.path}.${observation.property}`,
+          `${observation.path}.${observation.property}[${index}]`,
+        )
+      }
+    })
+  }
 
   const hasObservations = structuredObservations.length > 0
   const structuredDataStatus: StructuredDataStatus = malformedStructuredData

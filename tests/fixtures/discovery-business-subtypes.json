@@ -1,0 +1,26 @@
+{
+  "sourceUrl": "https://northwind.example/about",
+  "pageTitle": "Northwind Services",
+  "metadata": [],
+  "canonicalUrl": null,
+  "visibleText": "Northwind Services provides professional services.",
+  "headings": [{ "level": 1, "text": "Northwind Services" }],
+  "visibleLinks": [],
+  "jsonLd": [
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        { "@type": "Dentist", "name": "Example Dental" },
+        { "@type": "Hotel", "name": "Example Hotel" },
+        { "@type": "LegalService", "name": "Example Legal" },
+        { "@type": "AutoDealer", "name": "Example Auto" },
+        {
+          "@type": "ImaginaryBusiness",
+          "email": "not-a-business@northwind.example"
+        }
+      ]
+    }
+  ],
+  "microdata": [],
+  "rdfa": []
+}

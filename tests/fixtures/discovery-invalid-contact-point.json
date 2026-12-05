@@ -1,0 +1,32 @@
+{
+  "sourceUrl": "https://northwind.example/about",
+  "pageTitle": "Northwind Studio",
+  "metadata": [],
+  "canonicalUrl": null,
+  "visibleText": "Northwind Studio is a business design studio.",
+  "headings": [{ "level": 1, "text": "Northwind Studio" }],
+  "visibleLinks": [],
+  "jsonLd": [
+    {
+      "@context": "https://schema.org",
+      "@type": "Organization",
+      "name": "Northwind Studio",
+      "contactPoint": [
+        null,
+        "invalid-contact-point-string",
+        {
+          "@type": "Thing",
+          "email": "invalid-contact-point@northwind.example",
+          "telephone": "+1-555-010-0994"
+        },
+        {
+          "@type": "Person",
+          "email": "invalid-contact-point-person@northwind.example",
+          "telephone": "+1-555-010-0995"
+        }
+      ]
+    }
+  ],
+  "microdata": [],
+  "rdfa": []
+}

@@ -62,6 +62,11 @@ function createPage(fixture) {
     element(heading.level === 1 ? 'h1' : 'h2', heading.text, {}, body))
   const links = fixture.visibleLinks.map((link) =>
     element('a', link.text, { href: link.href }, body))
+  const controls = [
+    ...links,
+    ...(fixture.authenticatedControls ?? []).map((label) =>
+      element('button', label, {}, body)),
+  ]
   links.push(element('a', 'Hidden email', {
     href: 'mailto:private-hidden@invalid.example',
     hidden: '',
@@ -97,7 +102,13 @@ function createPage(fixture) {
   })
   const microdataRoots = makeStructuredRoots(fixture.microdata, 'microdata')
   const rdfaRoots = makeStructuredRoots(fixture.rdfa, 'rdfa')
-  const nodes = [visibleText, hiddenText]
+  const nodes = [
+    { nodeValue: fixture.visibleText, parentElement: visibleText },
+    {
+      nodeValue: 'private-hidden@invalid.example 555-010-0199',
+      parentElement: hiddenText,
+    },
+  ]
   const page = {
     body,
     title: fixture.pageTitle,
@@ -117,7 +128,10 @@ function createPage(fixture) {
       if (selector === 'input[type="password"]') {
         return []
       }
-      if (selector === 'a[href], button, [role="button"]' || selector === 'a[href]') {
+      if (selector === 'a[href], button, [role="button"]') {
+        return controls
+      }
+      if (selector === 'a[href]') {
         return links
       }
       if (selector === 'meta[name], meta[property]') {
@@ -168,6 +182,10 @@ try {
   const fixtures = {
     organization: await loadFixture('discovery-organization.json'),
     localBusiness: await loadFixture('discovery-local-business.json'),
+    hiddenPerson: await loadFixture('discovery-person-hidden.json'),
+    visiblePerson: await loadFixture('discovery-person-visible.json'),
+    invalidContactPoint: await loadFixture('discovery-invalid-contact-point.json'),
+    businessSubtypes: await loadFixture('discovery-business-subtypes.json'),
     microdata: await loadFixture('discovery-microdata.json'),
     rdfa: await loadFixture('discovery-rdfa.json'),
     malformed: await loadFixture('discovery-malformed.json'),
@@ -228,6 +246,75 @@ try {
       assert.equal(result.contacts.phones.fields.some((field) => field.normalizedValue === '+15550100999'), false)
       assert.equal(result.contacts.websites.status, 'not-available')
       assert.equal(result.structuredBusinessFields.some((field) => field.type === 'address'), true)
+    },
+    async function hiddenPersonContactPointValuesAreExcludedButBusinessContactsRemain() {
+      const snapshot = readFixture(fixtures.hiddenPerson)
+      const result = discoverPage(snapshot, discoveredAt)
+
+      assert.equal(snapshot.structuredObservations.some((observation) =>
+        observation.value === 'private-person@northwind.example'), false)
+      assert.equal(snapshot.structuredObservations.some((observation) =>
+        observation.value === '+1-555-010-0991'), false)
+      assert.equal(result.contacts.emails.fields.some((field) =>
+        field.value === 'private-person@northwind.example'), false)
+      assert.equal(result.contacts.phones.fields.some((field) =>
+        field.normalizedValue === '+15550100991'), false)
+      assert.equal(result.contacts.emails.fields.some((field) =>
+        field.value === 'sales@northwind.example'), true)
+      assert.equal(result.contacts.phones.fields.some((field) =>
+        field.normalizedValue === '+15550100992'), true)
+    },
+    async function visiblyPresentedPersonBusinessContactsRetainStructuredEvidence() {
+      const result = discoverFixture(fixtures.visiblePerson)
+      const email = result.contacts.emails.fields.find((field) =>
+        field.value === 'public-person@northwind.example')
+      const phone = result.contacts.phones.fields.find((field) =>
+        field.normalizedValue === '+15550100993')
+
+      assert.ok(email?.evidence.some((item) =>
+        item.sourceType === 'json-ld' && item.reference.includes('.person.email')))
+      assert.ok(phone?.evidence.some((item) =>
+        item.sourceType === 'json-ld' && item.reference.includes('.person.telephone')))
+    },
+    async function invalidContactPointTypesAndMalformedValuesAreIgnored() {
+      const snapshot = readFixture(fixtures.invalidContactPoint)
+      const result = discoverPage(snapshot, discoveredAt)
+
+      assert.equal(snapshot.structuredObservations.some((observation) =>
+        observation.value.includes('invalid-contact-point')), false)
+      assert.equal(result.contacts.emails.fields.some((field) =>
+        field.value.includes('invalid-contact-point')), false)
+      assert.equal(result.contacts.phones.fields.some((field) =>
+        field.value.includes('invalid-contact-point')), false)
+    },
+    async function selectedBusinessSubtypesAreRecognizedWithoutAcceptingUnknownTypes() {
+      const result = discoverFixture(fixtures.businessSubtypes)
+      const businessTypes = result.structuredBusinessFields
+        .filter((field) => field.type === 'business-type')
+        .map((field) => field.value)
+
+      assert.deepEqual(businessTypes, ['Dentist', 'Hotel', 'LegalService', 'AutoDealer'])
+      assert.equal(result.contacts.emails.fields.some((field) =>
+        field.value === 'not-a-business@northwind.example'), false)
+    },
+    async function newPrivateRouteAndControlSignalsFailClosed() {
+      const routeFixture = {
+        ...fixtures.organization,
+        sourceUrl: 'https://northwind.example/members/orders',
+      }
+      const routeSnapshot = readFixture(routeFixture)
+      assert.equal(routeSnapshot.pageContext, 'private-or-authenticated')
+      assert.deepEqual(routeSnapshot.metadata, [])
+      assert.deepEqual(routeSnapshot.structuredObservations, [])
+
+      const controlFixture = {
+        ...fixtures.organization,
+        authenticatedControls: ['Switch account'],
+      }
+      const controlSnapshot = readFixture(controlFixture)
+      assert.equal(controlSnapshot.pageContext, 'private-or-authenticated')
+      assert.deepEqual(controlSnapshot.metadata, [])
+      assert.deepEqual(controlSnapshot.structuredObservations, [])
     },
     async function microdataBusinessPropertiesAreReadOnlyAndAttributed() {
       const result = discoverFixture(fixtures.microdata)

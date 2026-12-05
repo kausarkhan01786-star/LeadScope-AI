@@ -137,13 +137,14 @@ function normalizedSourceUrl(sourceUrl: string, domain: string): string | null {
   try {
     const url = new URL(sourceUrl)
     const hostname = url.hostname.toLowerCase().replace(/\.$/, '')
-    if ((url.protocol !== 'http:' && url.protocol !== 'https:')
+    if (url.protocol !== 'https:'
+      || url.username
+      || url.password
+      || !hostname
       || hostname !== domain.toLowerCase().replace(/\.$/, '')) {
       return null
     }
 
-    url.username = ''
-    url.password = ''
     url.search = ''
     url.hash = ''
     return url.toString()

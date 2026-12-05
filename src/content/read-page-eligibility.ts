@@ -8,9 +8,9 @@ export function readPageEligibility(
   page: Document = document,
 ): PageEligibilityReadResult {
   const privateRoutePattern =
-    /(?:^|\/)(?:account|admin|auth|billing|checkout|dashboard|inbox|login|messages|oauth|password|profile|register|reset|settings|sign-in|sign-up|signin|signup|sso)(?:\/|$)/i
+    /(?:^|\/)(?:account|admin|auth|billing|checkout|dashboard|inbox|login|members?|messages|my-(?:account|dashboard|profile|settings)|oauth|orders|password|portal|private|profile|register|reset|settings|sign-in|sign-up|signin|signup|sso|workspace)(?:\/|$)/i
   const authenticatedControlPattern =
-    /\b(?:log\s*out|sign\s*out|log\s*off|my\s+account|account(?:\s+settings|\s+menu)?|my\s+profile|profile\s+menu|my\s+dashboard)\b/i
+    /\b(?:log\s*out|sign\s*out|log\s*off|my\s+account|account(?:\s+settings|\s+menu)?|my\s+profile|profile\s+menu|my\s+dashboard|switch\s+(?:account|user)|user\s+menu|member\s+menu)\b/i
   const sourceUrl = location.href
   const domain = location.hostname.toLowerCase().replace(/\.$/, '')
   const expectedOriginMatches = location.origin === expectedOrigin

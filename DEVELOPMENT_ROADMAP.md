@@ -11,8 +11,8 @@ broader extraction.
 - React, strict TypeScript, Vite, CRXJS, Tailwind CSS, Lucide React, Dexie, and
   Zod project foundation.
 - Manifest V3 popup, dashboard, background, and content entry points.
-- Minimal existing permissions: `activeTab`, `scripting`, and `storage`;
-  no broad host permissions.
+- Minimal existing permissions: `activeTab` and `scripting`; no broad host
+  permissions.
 
 ## Phase 1 — UI preview (complete)
 
@@ -63,7 +63,7 @@ broader extraction.
 - Tests cover unrelated origins, Vercel independence, HTTP, invalid URLs,
   marketplace/restricted policy, authentication/private contexts, unsupported
   page types, origin changes, adapter selection, and safe injection errors.
-- Manifest permissions stay `activeTab`, `scripting`, and `storage`.
+- Manifest permissions are `activeTab` and `scripting`.
 
 ### Phase 3A limitations
 
@@ -109,6 +109,19 @@ broader extraction.
 - Structured data is publisher-provided and may be stale or inaccurate.
   Confidence records evidence quality, not independent verification.
 - Marketplace hosts remain review-required and have no extraction adapter.
+
+## Phase 3B.1 — Security and reliability hardening (complete)
+
+- JSON-LD contact points must declare `ContactPoint`; nested Person email and
+  phone values are retained only when present in visible text or visible
+  anchors. Unsupported contact-point entity types are ignored.
+- Added selected Schema.org business types, including Dentist, Hotel,
+  LegalService, and AutoDealer, without treating arbitrary `*Business` names
+  as supported types.
+- Expanded private-route and authenticated-control checks. These remain
+  heuristics and do not prove a page is public or authorized.
+- Source contact URLs reject credentials, non-HTTPS protocols, and hostname
+  mismatches. The unused Chrome `storage` permission was removed.
 
 ## Phase 3C — Reviewed platform/page adapters (planned; not started)
 

@@ -102,7 +102,7 @@ export function PopupApp() {
         </span>
       </div>
       <p className="scan-disclaimer">
-        Manual and read-only.         Manual scans discover approved metadata, visible information, public business contacts, and business-related structured data.
+        Manual and read-only. Scans discover approved metadata, visible information, public business contacts, and business-related structured data.
       </p>
       {scanResult && (
         <section

@@ -14,7 +14,7 @@ export default defineConfig({
         name: 'LeadScope AI',
         version: '0.1.0',
         description: 'AI-Powered Client Intelligence',
-        permissions: ['activeTab', 'scripting', 'storage'],
+        permissions: ['activeTab', 'scripting'],
         action: {
           default_popup: 'src/popup/index.html',
           default_title: 'LeadScope AI',

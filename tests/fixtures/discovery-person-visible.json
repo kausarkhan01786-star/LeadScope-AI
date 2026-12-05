@@ -1,0 +1,27 @@
+{
+  "sourceUrl": "https://northwind.example/contact",
+  "pageTitle": "Northwind Studio",
+  "metadata": [],
+  "canonicalUrl": null,
+  "visibleText": "Northwind Studio is a business design studio. Contact Alex at public-person@northwind.example or call +1-555-010-0993.",
+  "headings": [{ "level": 1, "text": "Northwind Studio" }],
+  "visibleLinks": [],
+  "jsonLd": [
+    {
+      "@context": "https://schema.org",
+      "@type": "Organization",
+      "name": "Northwind Studio",
+      "contactPoint": {
+        "@type": "ContactPoint",
+        "contactType": "business inquiries",
+        "person": {
+          "@type": "Person",
+          "email": "public-person@northwind.example",
+          "telephone": "+1-555-010-0993"
+        }
+      }
+    }
+  ],
+  "microdata": [],
+  "rdfa": []
+}

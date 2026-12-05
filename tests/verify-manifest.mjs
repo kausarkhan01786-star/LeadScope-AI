@@ -8,7 +8,7 @@ const manifest = JSON.parse(
 assert.equal(manifest.manifest_version, 3)
 assert.deepEqual(
   [...manifest.permissions].sort(),
-  ['activeTab', 'scripting', 'storage'].sort(),
+  ['activeTab', 'scripting'].sort(),
 )
 assert.equal(Object.hasOwn(manifest, 'host_permissions'), false)
 assert.equal(Object.hasOwn(manifest, 'optional_host_permissions'), false)

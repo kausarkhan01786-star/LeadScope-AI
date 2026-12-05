@@ -56,8 +56,8 @@ generated Manifest V3 permissions after a build.
 6. Open an HTTPS page that you are permitted to inspect and manually select
    **Scan Current Page** in the popup.
 
-The manifest retains only `activeTab`, `scripting`, and `storage`. It declares
-no broad `host_permissions`, `optional_host_permissions`, or website
+The manifest retains only `activeTab` and `scripting`. It declares no broad
+`host_permissions`, `optional_host_permissions`, or website
 content-script matches. The scanner checks policy before injecting its
 eligibility reader, then checks page context and origin again before reading
 approved metadata, visible information, and business-related structured data.

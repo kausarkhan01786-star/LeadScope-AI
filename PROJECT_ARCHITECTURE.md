@@ -50,8 +50,8 @@ implementation and policy review.
 - **Dashboard and storage**: dashboard records are fictional in-memory demo
   data. No production lead persistence, scoring, AI analysis, or CSV export
   is implemented.
-- **Manifest V3**: permissions remain `activeTab`, `scripting`, and
-  `storage`; there are no `host_permissions`, optional host permissions, or
+- **Manifest V3**: permissions are `activeTab` and `scripting`; there are
+  no `host_permissions`, optional host permissions, or
   website content-script match patterns.
 
 ## Scan and policy flow
@@ -93,7 +93,9 @@ observation.
   same-origin, read-only observation after page eligibility checks.
 - HTTP, browser-internal/file URLs, URL credentials, and known private routes
   do not reach the page readers. Detected password forms or sign-out/account
-  controls block page information.
+  controls block page information. Private-route checks also cover member,
+  order, portal, workspace, and private path segments; account-switching and
+  user/member-menu controls are treated as authentication indicators.
 - These page-context checks are conservative heuristics, not proof of public
   access. If a context is ambiguous, add a reviewed policy/adapter or keep it
   unsupported; do not inspect private account data.
