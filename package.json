@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --pretty",
-    "test": "node tests/run-scanner-tests.mjs && node tests/run-contact-extraction-tests.mjs && node tests/run-discovery-tests.mjs",
+    "test": "node tests/run-scanner-tests.mjs && node tests/run-contact-extraction-tests.mjs && node tests/run-discovery-tests.mjs && node tests/run-lead-management-tests.mjs",
     "test:manifest": "node tests/verify-manifest.mjs",
     "preview": "vite preview"
   },
@@ -26,6 +26,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "fake-indexeddb": "^6.2.9",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.0.2",
     "vite": "^8.4.0"

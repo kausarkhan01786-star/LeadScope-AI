@@ -1,5 +1,4 @@
 import { Menu, Search, UserRound } from 'lucide-react'
-import { DemoBadge } from '../../shared/components/Brand'
 import type { DashboardPage } from './Sidebar'
 
 interface TopbarProps {
@@ -12,8 +11,7 @@ interface TopbarProps {
 
 const pageTitles: Record<DashboardPage, string> = {
   overview: 'Overview',
-  leads: 'All Leads',
-  saved: 'Saved Leads',
+  leads: 'Saved Leads',
   settings: 'Settings',
 }
 
@@ -42,18 +40,19 @@ export function Topbar({
         </div>
       </div>
       <div className="topbar-actions">
-        <label className="global-search">
-          <Search size={16} aria-hidden="true" />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(event) => onSearchChange(event.target.value)}
-            placeholder="Search demo leads"
-            aria-label="Search demo leads"
-          />
-        </label>
-        <DemoBadge />
-        <div className="workspace-profile" aria-label="Local preview workspace">
+        {page !== 'settings' && (
+          <label className="global-search">
+            <Search size={16} aria-hidden="true" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(event) => onSearchChange(event.target.value)}
+              placeholder="Search saved leads"
+              aria-label="Search saved leads"
+            />
+          </label>
+        )}
+        <div className="workspace-profile" aria-label="Local workspace">
           <span className="profile-avatar" aria-hidden="true"><UserRound size={17} /></span>
           <span className="profile-name">Local workspace</span>
         </div>

@@ -3,7 +3,7 @@ import { Globe2, LoaderCircle } from 'lucide-react'
 
 type PageState =
   | { kind: 'loading' }
-  | { kind: 'ready'; title: string; hostname: string; url: string }
+  | { kind: 'ready'; hostname: string; url: string }
   | { kind: 'unavailable'; message: string }
 
 export function CurrentPageCard() {
@@ -41,7 +41,6 @@ export function CurrentPageCard() {
         if (isMounted) {
           setPage({
             kind: 'ready',
-            title: tab.title?.trim() || 'Website',
             hostname: url.hostname,
             url: tab.url,
           })
@@ -75,7 +74,6 @@ export function CurrentPageCard() {
         {page.kind === 'ready' && (
           <>
             <strong className="current-page-host">{page.hostname}</strong>
-            <span className="current-page-title">{page.title}</span>
             <span className="current-page-url" title={page.url}>{page.url}</span>
           </>
         )}

@@ -1,4 +1,5 @@
 import type {
+  ListingCardObservation,
   MetadataFieldType,
   MetadataObservation,
   PageDiscoverySnapshot,
@@ -57,6 +58,7 @@ export function readPageDiscoverySnapshot(
     reason,
     metadata: [],
     structuredObservations: [],
+    listingCards: [],
     structuredDataStatus: 'none',
     businessContextEvidence: null,
   })
@@ -624,6 +626,111 @@ export function readPageDiscoverySnapshot(
     .filter((link) => link.href)
     .slice(0, 500)
 
+  const cardGroups = new Map<Element, Map<string, Element[]>>()
+  const cardElements = Array.from(
+    page.querySelectorAll<HTMLElement>('article, li, [role="listitem"], div[class]'),
+  ).slice(0, 2_000)
+  for (const element of cardElements) {
+    if (!isVisible(element) || !element.parentElement) {
+      continue
+    }
+
+    const tagName = element.tagName.toLowerCase()
+    const role = element.getAttribute('role')
+    const classNames = typeof element.className === 'string'
+      ? element.className.slice(0, 500).trim().split(/\s+/).filter(Boolean).slice(0, 4)
+      : []
+    const signature = tagName === 'article'
+      ? 'article'
+      : tagName === 'li'
+        ? 'li'
+        : role === 'listitem'
+          ? 'role:listitem'
+          : classNames.length > 0
+            ? `div.${classNames.join('.')}`
+            : ''
+    if (!signature) {
+      continue
+    }
+
+    const groups = cardGroups.get(element.parentElement) ?? new Map<string, Element[]>()
+    const siblings = groups.get(signature) ?? []
+    siblings.push(element)
+    groups.set(signature, siblings)
+    cardGroups.set(element.parentElement, groups)
+  }
+
+  const candidateElements = [...cardGroups.values()]
+    .flatMap((groups) => [...groups.values()].filter((siblings) => siblings.length >= 2).flat())
+    .sort((left, right) => {
+      const depth = (element: Element): number => {
+        let current: Element | null = element
+        let value = 0
+        while (current) {
+          value += 1
+          current = current.parentElement
+        }
+        return value
+      }
+      return depth(left) - depth(right)
+    })
+  const selectedElements: Element[] = []
+  const listingCards: ListingCardObservation[] = []
+  for (const element of candidateElements) {
+    let ancestor = element.parentElement
+    let isNestedInSelectedCard = false
+    while (ancestor) {
+      if (selectedElements.includes(ancestor)) {
+        isNestedInSelectedCard = true
+        break
+      }
+      ancestor = ancestor.parentElement
+    }
+    if (isNestedInSelectedCard || listingCards.length >= 100) {
+      continue
+    }
+
+    const visibleCardText = cleanText(
+      ((element as HTMLElement).innerText ?? '').slice(0, 8_000),
+    ).slice(0, 2_000)
+    const cardLinks = Array.from(element.querySelectorAll<HTMLAnchorElement>('a[href]'))
+      .slice(0, 100)
+      .filter(isVisible)
+      .map((link) => ({
+        href: (link.href || link.getAttribute('href') || '').slice(0, 2_048),
+        text: cleanText(link.innerText.slice(0, 500)).slice(0, 160),
+      }))
+      .filter((link) => link.href)
+      .slice(0, 20)
+    const title = Array.from(element.querySelectorAll<HTMLElement>('h1, h2, h3, h4'))
+      .slice(0, 10)
+      .filter(isVisible)
+      .map((heading) => cleanText(heading.innerText.slice(0, 500)))
+      .find(Boolean)
+      ?? cardLinks.map((link) => link.text).find(Boolean)
+      ?? ''
+    if (visibleCardText.length < 20 || title.length < 2 || cardLinks.length === 0) {
+      continue
+    }
+
+    selectedElements.push(element)
+    const tagName = element.tagName.toLowerCase()
+    const classNames = typeof (element as HTMLElement).className === 'string'
+      ? (element as HTMLElement).className.slice(0, 500).trim().split(/\s+/).filter(Boolean).slice(0, 4)
+      : []
+    const sourceLocation = classNames.length > 0
+      ? `${tagName}.${classNames.join('.')}`
+      : tagName
+    const evidenceReference = `visible-card:${listingCards.length + 1}`
+    listingCards.push({
+      title: title.slice(0, 180),
+      text: visibleCardText,
+      sourceLocation,
+      evidenceReference,
+      links: cardLinks,
+    })
+  }
+
   const visibleSegments = [
     visibleText,
     ...links.flatMap((link) => [link.text, link.href]),
@@ -680,6 +787,7 @@ export function readPageDiscoverySnapshot(
     reason: null,
     metadata,
     structuredObservations,
+    listingCards,
     structuredDataStatus,
     businessContextEvidence,
   }

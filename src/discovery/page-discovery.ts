@@ -24,6 +24,7 @@ import type {
   PageDiscoverySnapshot,
   StructuredDataObservation,
 } from './types'
+import { discoverLeads } from '../leads/lead-discovery'
 
 function normalizedText(value: string): string {
   return value.trim().replace(/\s+/g, ' ')
@@ -499,6 +500,7 @@ export function discoverPage(
       status: 'unsupported',
       metadata: [],
       structuredBusinessFields: [],
+      leads: [],
       contacts: makeNoContactResult(
         'unknown',
         0,
@@ -522,8 +524,10 @@ export function discoverPage(
     }),
   )
   const contacts = contactResult(snapshot, sourceUrl, discoveredAt)
+  const leads = discoverLeads(snapshot, discoveredAt)
   const hasInformation = metadata.length > 0
     || structuredBusinessFields.length > 0
+    || leads.length > 0
     || contacts.status === 'extracted'
   const status = !hasInformation
     ? snapshot.structuredDataStatus === 'malformed' || snapshot.structuredDataStatus === 'partial'
@@ -537,6 +541,7 @@ export function discoverPage(
     metadata,
     structuredBusinessFields,
     contacts,
+    leads,
     structuredDataStatus: snapshot.structuredDataStatus,
     sourceUrl,
     discoveredAt,
@@ -544,6 +549,6 @@ export function discoverPage(
       ? null
       : snapshot.structuredDataStatus === 'malformed'
         ? 'No supported public information was found; some structured data could not be parsed.'
-        : 'No metadata, structured business information, or public business contacts were found.',
+        : 'No eligible lead cards, metadata, structured business information, or public business contacts were found.',
   }
 }

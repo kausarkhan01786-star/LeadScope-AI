@@ -29,6 +29,7 @@ const marketplaceDomains = [
   { name: 'Fiverr', domain: 'fiverr.com' },
   { name: 'Upwork', domain: 'upwork.com' },
   { name: 'Freelancer', domain: 'freelancer.com' },
+  { name: 'Bikroy', domain: 'bikroy.com' },
   { name: '99designs', domain: '99designs.com' },
   { name: 'PeoplePerHour', domain: 'peopleperhour.com' },
 ] as const
@@ -240,6 +241,7 @@ export function evaluateWebsitePolicy(
     capabilities: [
     'page-metadata',
     'visible-page-information',
+    'visible-listing-fields',
     'structured-data-discovery',
     'public-business-contacts',
     'social-links',

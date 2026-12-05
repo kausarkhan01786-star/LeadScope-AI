@@ -2,6 +2,7 @@ import type {
   ContactExtractionResult,
   ContactPageSnapshot,
 } from '../contacts/types'
+import type { LeadRecord } from '../leads/types'
 import type { EvidenceProvenance } from '../shared/evidence'
 
 export type MetadataFieldType =
@@ -43,6 +44,17 @@ export interface StructuredDataObservation {
   evidenceReference: string
 }
 
+export interface ListingCardObservation {
+  title: string
+  text: string
+  sourceLocation: string
+  evidenceReference: string
+  links: readonly {
+    href: string
+    text: string
+  }[]
+}
+
 export type StructuredDataStatus = 'available' | 'none' | 'malformed' | 'partial'
 
 export interface PageDiscoverySnapshot extends ContactPageSnapshot {
@@ -51,6 +63,7 @@ export interface PageDiscoverySnapshot extends ContactPageSnapshot {
   reason: string | null
   metadata: readonly MetadataObservation[]
   structuredObservations: readonly StructuredDataObservation[]
+  listingCards: readonly ListingCardObservation[]
   structuredDataStatus: StructuredDataStatus
   businessContextEvidence: string | null
 }
@@ -74,6 +87,7 @@ export interface PageDiscoveryResult {
   metadata: readonly DiscoveryField[]
   structuredBusinessFields: readonly DiscoveryField[]
   contacts: ContactExtractionResult
+  leads: readonly LeadRecord[]
   structuredDataStatus: StructuredDataStatus
   sourceUrl: string
   discoveredAt: string

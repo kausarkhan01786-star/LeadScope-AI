@@ -1,5 +1,4 @@
-import { useState } from 'react'
-import { Check, Download, Info, Laptop, LockKeyhole, Moon, Sun } from 'lucide-react'
+import { Check, Info, Laptop, LockKeyhole, Moon, Sun } from 'lucide-react'
 
 export type ThemePreference = 'system' | 'light' | 'dark'
 
@@ -20,15 +19,13 @@ const themeOptions: Array<{
 ]
 
 export function SettingsPage({ theme, onThemeChange }: SettingsPageProps) {
-  const [exportMessage, setExportMessage] = useState('')
-
   return (
     <div className="page-content settings-content">
       <section className="page-intro-row">
         <div>
           <div className="page-kicker">PREFERENCES</div>
           <h2>Your preferences</h2>
-          <p>Manage your local preview experience.</p>
+          <p>Manage local application preferences and privacy expectations.</p>
         </div>
       </section>
 
@@ -72,29 +69,20 @@ export function SettingsPage({ theme, onThemeChange }: SettingsPageProps) {
           </div>
         </div>
         <div className="privacy-list">
-          <div><span className="privacy-dot" /><span><strong>Local-first by design</strong><small>No account or cloud service is connected.</small></span></div>
+          <div><span className="privacy-dot" /><span><strong>Local-first storage</strong><small>Saved leads and their evidence are stored in this browser profile with IndexedDB.</small></span></div>
           <div><span className="privacy-dot" /><span><strong>Manual page discovery</strong><small>User-triggered scans read approved metadata, visible information, and business-related structured data.</small></span></div>
           <div><span className="privacy-dot" /><span><strong>Public business hints</strong><small>Eligible pages may return visible or structured contact details; marketplace extraction remains disabled.</small></span></div>
-          <div><span className="privacy-dot" /><span><strong>Demo records only</strong><small>Displayed profiles are fictional interface examples.</small></span></div>
         </div>
       </section>
 
       <section className="settings-section settings-export">
         <div className="settings-section-heading">
-          <span className="settings-icon settings-icon-green" aria-hidden="true"><Download size={18} /></span>
+          <span className="settings-icon settings-icon-green" aria-hidden="true"><Info size={18} /></span>
           <div>
-            <h3>Export settings</h3>
-            <p>CSV export will be available in a later milestone.</p>
+            <h3>Saved lead export</h3>
+            <p>Use the Saved Leads page to export the current saved records and filters as CSV.</p>
           </div>
         </div>
-        <button
-          className="button-secondary"
-          type="button"
-          onClick={() => setExportMessage('Export is not available in this preview. No file was created.')}
-        >
-          <Download size={16} aria-hidden="true" /> Export options
-        </button>
-        {exportMessage && <p className="inline-notice settings-notice" role="status">{exportMessage}</p>}
       </section>
 
       <section className="settings-section about-section">
@@ -105,7 +93,10 @@ export function SettingsPage({ theme, onThemeChange }: SettingsPageProps) {
             <p>AI-Powered Client Intelligence</p>
           </div>
         </div>
-        <div className="about-meta"><span>Version</span><strong>0.1.0 · Phase 3B preview</strong></div>
+        <div className="about-meta">
+          <span>Version</span>
+          <strong>0.1.0 · Local lead management</strong>
+        </div>
       </section>
     </div>
   )

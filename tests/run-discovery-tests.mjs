@@ -29,6 +29,7 @@ function element(tagName, text = '', attributes = {}, parentElement = null) {
   const values = new Map(Object.entries(attributes))
   return {
     tagName: tagName.toUpperCase(),
+    className: values.get('class') ?? '',
     innerText: text,
     textContent: text,
     href: values.get('href') ?? '',
@@ -44,6 +45,12 @@ function element(tagName, text = '', attributes = {}, parentElement = null) {
       return values.has('hidden') ? [] : [{}]
     },
     querySelectorAll(selector) {
+      if (selector === 'a[href]') {
+        return this.anchors ?? []
+      }
+      if (selector === 'h1, h2, h3, h4') {
+        return this.cardHeadings ?? []
+      }
       return this.properties?.filter((item) =>
         selector === '[itemprop]'
           ? item.hasAttribute('itemprop')
@@ -60,8 +67,20 @@ function createPage(fixture) {
   }, body)
   const headings = fixture.headings.map((heading) =>
     element(heading.level === 1 ? 'h1' : 'h2', heading.text, {}, body))
+  const listingContainer = element('div', '', { class: 'listing-grid' }, body)
+  const listingCards = (fixture.listingCards ?? []).map((card) => {
+    const root = element('article', card.text, {
+      class: 'listing-card',
+      ...(card.hidden ? { hidden: '' } : {}),
+    }, listingContainer)
+    root.anchors = card.links.map((link) =>
+      element('a', link.text, { href: link.href }, root))
+    root.cardHeadings = [element('h2', card.title, {}, root)]
+    return root
+  })
   const links = fixture.visibleLinks.map((link) =>
     element('a', link.text, { href: link.href }, body))
+  links.push(...listingCards.flatMap((card) => card.anchors))
   const controls = [
     ...links,
     ...(fixture.authenticatedControls ?? []).map((label) =>
@@ -152,6 +171,9 @@ function createPage(fixture) {
       if (selector === 'h1, h2') {
         return headings
       }
+      if (selector === 'article, li, [role="listitem"], div[class]') {
+        return listingCards
+      }
       return []
     },
     createTreeWalker() {
@@ -173,12 +195,14 @@ function createPage(fixture) {
 }
 
 try {
-  const [readerModule, discoveryModule] = await Promise.all([
+  const [readerModule, discoveryModule, leadTypesModule] = await Promise.all([
     server.ssrLoadModule('/src/content/read-page-discovery-snapshot.ts'),
     server.ssrLoadModule('/src/discovery/page-discovery.ts'),
+    server.ssrLoadModule('/src/leads/types.ts'),
   ])
   const { readPageDiscoverySnapshot } = readerModule
   const { discoverPage } = discoveryModule
+  const { leadRecordSchema } = leadTypesModule
   const fixtures = {
     organization: await loadFixture('discovery-organization.json'),
     localBusiness: await loadFixture('discovery-local-business.json'),
@@ -190,6 +214,7 @@ try {
     rdfa: await loadFixture('discovery-rdfa.json'),
     malformed: await loadFixture('discovery-malformed.json'),
     empty: await loadFixture('discovery-empty.json'),
+    multiLeadCards: await loadFixture('generic-multi-lead-cards.json'),
   }
   const discoveredAt = '2026-12-05T00:00:00.000Z'
   const readFixture = (fixture) => {
@@ -382,6 +407,88 @@ try {
           discoveredAt,
         )
       }
+    },
+    async function visibleRepeatedCardsBecomeIndependentDeduplicatedLeads() {
+      const snapshot = readFixture(fixtures.multiLeadCards)
+      const result = discoverPage(snapshot, discoveredAt)
+      assert.equal(snapshot.listingCards.length, 6)
+      assert.equal(JSON.stringify(snapshot).includes('secret@hidden.example'), false)
+      assert.equal(result.leads.length, 3)
+      assert.deepEqual(result.leads.map((lead) => lead.name), [
+        'WordPress website redesign',
+        'React frontend developer',
+        'Harbor Cafe',
+      ])
+      assert.equal(result.leads[0]?.category, 'buyer-request')
+      assert.equal(result.leads[0]?.opportunityClassification, 'wordpress')
+      assert.equal(result.leads[0]?.budget, '$1,200-$2,000')
+      assert.deepEqual(result.leads[0]?.publicEmails, [])
+      assert.equal(JSON.stringify(result.leads[0]).includes('private@project.example'), false)
+      assert.equal(JSON.stringify(result.leads[0]).includes('555-010-0198'), false)
+      assert.equal(result.leads[1]?.category, 'job-opportunity')
+      assert.equal(result.leads[1]?.location, 'Toronto')
+      assert.equal(result.leads[2]?.category, 'potential-website-client')
+      assert.equal(result.leads[2]?.businessName, 'Harbor Cafe')
+      assert.deepEqual(result.leads[2]?.publicEmails, ['hello@harbor-cafe.example'])
+      assert.deepEqual(result.leads[2]?.publicPhones, ['+15550100100'])
+      assert.equal(result.leads[2]?.publicWhatsApp, '15550100100')
+      assert.equal(JSON.stringify(result.leads[2]).includes('Private message'), false)
+      assert.equal(result.leads[2]?.publicSocialProfiles[0]?.platform, 'linkedin')
+      assert.equal(result.leads[2]?.websiteUrl, 'https://harbor-cafe.example/')
+      assert.ok(result.leads[2]?.contactProvenance.some((contact) =>
+        contact.type === 'email'
+        && contact.sourceUrl === 'https://directory.example/clients'
+        && contact.extractionMethod
+        && contact.evidence.length > 0
+        && contact.discoveredAt === discoveredAt))
+      assert.ok(result.leads[2]?.contactProvenance.some((contact) =>
+        contact.type === 'whatsapp'
+        && contact.extractionMethod === 'visible-whatsapp-link'
+        && contact.sourceType === 'visible-anchor'))
+    },
+    async function leadEvidenceScoringAndDeduplicationRemainTransparent() {
+      const result = discoverFixture(fixtures.multiLeadCards)
+      const businessLead = result.leads.find((lead) => lead.name === 'Harbor Cafe')
+      assert.ok(businessLead)
+      assert.ok(businessLead.evidence.length >= 4)
+      assert.ok(businessLead.evidence.every((item) => item.sourceLocation))
+      assert.ok(businessLead.scoreReasons.some((reason) => reason.includes('Service evidence')))
+      assert.ok(businessLead.scoreReasons.some((reason) => reason.includes('Public business contact')))
+      assert.ok(businessLead.leadScore >= 70 && businessLead.leadScore <= 100)
+      assert.ok(businessLead.confidence > 0 && businessLead.confidence <= 0.9)
+      assert.equal(businessLead.discoveredAt, discoveredAt)
+      assert.equal(businessLead.originalUrl, 'https://directory.example/businesses/harbor-cafe')
+      assert.equal(result.status, 'discovered')
+    },
+    async function leadRuntimeSchemaRejectsUnsafeUrlsAndMalformedContacts() {
+      const lead = discoverFixture(fixtures.multiLeadCards).leads[0]
+      assert.ok(leadRecordSchema.safeParse(lead).success)
+      assert.equal(leadRecordSchema.safeParse({
+        ...lead,
+        originalUrl: 'https://user:password@directory.example/private',
+      }).success, false)
+      assert.equal(leadRecordSchema.safeParse({
+        ...lead,
+        sourceUrl: 'http://directory.example/clients',
+      }).success, false)
+      assert.equal(leadRecordSchema.safeParse({
+        ...lead,
+        publicPhones: ['not a phone number'],
+      }).success, false)
+    },
+    async function privateAndUnsupportedSnapshotsNeverReturnLeadCards() {
+      const snapshot = readFixture(fixtures.multiLeadCards)
+      const privateResult = discoverPage({
+        ...snapshot,
+        pageContext: 'private-or-authenticated',
+      }, discoveredAt)
+      const originMismatch = discoverPage({
+        ...snapshot,
+        expectedOriginMatches: false,
+      }, discoveredAt)
+      assert.deepEqual(privateResult.leads, [])
+      assert.deepEqual(originMismatch.leads, [])
+      assert.equal(privateResult.status, 'unsupported')
     },
     async function privateAndOriginMismatchSnapshotsReturnNoDiscoveryData() {
       const fixture = fixtures.organization

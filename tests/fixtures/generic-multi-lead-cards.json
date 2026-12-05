@@ -1,0 +1,71 @@
+{
+  "sourceUrl": "https://directory.example/clients",
+  "pageTitle": "Client and project listings",
+  "metadata": [],
+  "canonicalUrl": null,
+  "visibleText": "Public business and project listings for deterministic testing.",
+  "headings": [
+    { "level": 1, "text": "Client and project listings" }
+  ],
+  "visibleLinks": [],
+  "jsonLd": [],
+  "microdata": [],
+  "rdfa": [],
+  "listingCards": [
+    {
+      "title": "WordPress website redesign",
+      "text": "WordPress website redesign. Looking for a WordPress developer to redesign our nonprofit website. Budget: $1,200-$2,000. Contact: private@project.example or 555-010-0198.",
+      "links": [
+        { "href": "https://directory.example/projects/wordpress-redesign", "text": "View project" }
+      ]
+    },
+    {
+      "title": "React frontend developer",
+      "text": "Hiring a remote React frontend developer for a new client portal. Budget: USD 3,500. Location: Toronto.",
+      "links": [
+        { "href": "https://directory.example/jobs/react-frontend", "text": "View job" }
+      ]
+    },
+    {
+      "title": "Harbor Cafe",
+      "text": "Harbor Cafe. Local restaurant seeking a website refresh for its business. Email hello@harbor-cafe.example or call +1 (555) 010-0100. Invalid: hello@invalid and 12345. Location: Boston.",
+      "links": [
+        { "href": "mailto:hello@harbor-cafe.example", "text": "Email Harbor Cafe" },
+        { "href": "tel:+1-555-010-0100", "text": "Call Harbor Cafe" },
+        { "href": "https://harbor-cafe.example", "text": "Website" },
+        { "href": "https://www.linkedin.com/company/harbor-cafe", "text": "LinkedIn" },
+        { "href": "https://wa.me/15550100100?text=Private%20message", "text": "WhatsApp" },
+        { "href": "https://directory.example/businesses/harbor-cafe", "text": "View business" }
+      ]
+    },
+    {
+      "title": "Harbor Cafe",
+      "text": "Harbor Cafe. Local restaurant seeking a website refresh for its business. Email hello@harbor-cafe.example or call +1 (555) 010-0100. Invalid: hello@invalid and 12345. Location: Boston.",
+      "links": [
+        { "href": "https://directory.example/businesses/harbor-cafe", "text": "View business" }
+      ]
+    },
+    {
+      "title": "Today's weather",
+      "text": "A general forecast for the local area.",
+      "links": [
+        { "href": "https://directory.example/weather", "text": "Read forecast" }
+      ]
+    },
+    {
+      "title": "WordPress developer needed",
+      "text": "Looking for a WordPress developer for a small project.",
+      "links": [
+        { "href": "https://user:password@directory.example/private-project", "text": "View project" }
+      ]
+    },
+    {
+      "title": "Hidden private contact",
+      "text": "Private hidden listing. Email secret@hidden.example.",
+      "hidden": true,
+      "links": [
+        { "href": "https://directory.example/hidden", "text": "View hidden listing" }
+      ]
+    }
+  ]
+}

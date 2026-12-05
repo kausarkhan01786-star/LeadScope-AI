@@ -14,10 +14,11 @@ broader extraction.
 - Minimal existing permissions: `activeTab` and `scripting`; no broad host
   permissions.
 
-## Phase 1 — UI preview (complete)
+## Phase 1 — UI preview (historical)
 
-- Popup/dashboard components and fictional in-memory demo records.
-- Demo leads and scores remain labeled preview data, not scan output.
+- An earlier dashboard used fictional in-memory sample records.
+- Those records and demo-only dashboard views were removed when the dashboard
+  was connected to real locally saved leads.
 
 ## Phase 2A — Scanner foundation (complete)
 
@@ -123,34 +124,90 @@ broader extraction.
 - Source contact URLs reject credentials, non-HTTPS protocols, and hostname
   mismatches. The unused Chrome `storage` permission was removed.
 
-## Phase 3C — Reviewed platform/page adapters (planned; not started)
+## Product pivot — Generic multi-lead foundation (implemented baseline)
+
+The product experience now prioritizes multiple lead records from one manually
+scanned page instead of displaying page metadata as the primary result.
+
+- Added Zod-validated lead contracts for source/profile URLs, optional business
+  and project fields, contact methods, category, opportunity classification,
+  score reasons, evidence, confidence, deduplication key, and timestamp.
+- The injected generic reader observes only bounded repeated visible card
+  groups: at most 100 records, 2,000 text characters and 20 visible links per
+  record. It does not crawl or follow any links.
+- The discovery engine validates each target web URL, filters irrelevant cards,
+  classifies evidenced web-service, business, project, buyer, and job signals,
+  and deduplicates repeated records while retaining source evidence.
+- Public contact hints are extracted only from business-context cards. Project
+  cards without business context do not expose email/phone fields, and
+  contact-like text is redacted from returned descriptions and evidence.
+  Missing public contact information is rendered as “Not publicly available.”
+- Popup results are separate lead cards with search, category filter, sorting,
+  source links, evidence details, and score explanations. Demo records are not
+  mixed with scan results or dashboard data.
+- Scores are deterministic rules, not an AI result: service evidence (+30),
+  explicit project/buyer/hiring intent (+25), budget (+15), business context
+  (+10), visible listing link (+10), and public business contact (+10), capped
+  at 100. Confidence is a separate structural heuristic capped at 90%.
+- Marketplace hosts, including Bikroy, remain review-required and have no
+  content adapter. Generic card discovery is not platform-specific extraction.
+- Deterministic fixtures cover multiple projects/business cards, deduplication,
+  irrelevant and credentialed links, business contacts, provenance, score
+  reasons, and private/origin-mismatch contexts.
+
+## Phase B — Persistent lead management (implemented)
+
+- Added a versioned Dexie/IndexedDB database and a repository that validates
+  Zod lead records before writes, derives duplicate identity from a validated
+  HTTPS source hostname and credential-free profile URL, and enforces a unique
+  identity index.
+- Popup scan results remain temporary unless the user saves a result.
+  Re-saving the same identity updates the record and retains evidence,
+  contact provenance, source URLs, discovery/save times, and confidence.
+- The dashboard reads only persisted saved leads. It supports record editing
+  and deletion, search, category/opportunity/score filters, sorting,
+  loading/error/empty states, and counts from the real local database.
+- CSV export includes source/profile URLs, contacts, evidence, provenance,
+  confidence, scoring explanations, and lifecycle timestamps. Cells are
+  escaped and formula-like values are neutralized.
+- Deterministic repository tests cover validation, duplicate updates,
+  persistence after database close/reopen, edit/delete, filters, evidence
+  retention, and CSV escaping. A fake IndexedDB test shim is used only in
+  development tests.
+- No extra Chrome permission is used; IndexedDB is scoped to the extension
+  origin. Marketplace adapters, AI, crawling, and cloud services remain out
+  of scope.
+
+### Phase B verification limits
+
+- Repository tests verify IndexedDB behavior using deterministic in-memory
+  IndexedDB. They do not prove persistence in an installed Chrome extension
+  across popup/dashboard reloads.
+- No real Chrome extension scan or browser-level extension validation has
+  been performed.
+
+## Later milestone — Reviewed platform/page adapters (not started)
 
 - Review one platform/page type at a time, beginning with its access rules and
   whether public observation is permitted.
 - Add narrowly scoped policy, adapter capabilities, evidence contracts, and
   sanitized allowed/denied fixtures.
-- Keep marketplace extraction disabled until explicitly reviewed. Do not
+- Keep marketplace extraction disabled until explicitly reviewed. Bikroy,
+  Fiverr, Upwork, Freelancer.com, and other marketplace adapters remain
+  disabled. Do not
   bypass login, CAPTCHA, access controls, rate limits, or site restrictions.
 
-## Phase 4 — Lead intelligence (planned)
+## Later milestone — Lead intelligence (planned)
 
-- Add evidence-based buyer/seller/freelancer/employer/business classification
-  with an explicit unknown state.
+- Extend the current deterministic business/project/job categories with
+  separately reviewed buyer/seller/freelancer/employer classification.
+- Evaluate the current heuristic scoring rubric against authorized fixture
+  cases before changing weights.
 - Keep observed facts, extraction confidence, inferred classifications, and
   explainable lead scores distinct.
+- Add AI only if separately approved and without external/cloud data transfer;
+  no AI model is currently called.
 - Do not describe scores as verified intent or certainty.
-
-## Phase 5 — Local persistence and review (planned)
-
-- Add a versioned Dexie schema, migrations, repository tests, and explicit
-  user-reviewed save/update/delete flows.
-- Store only permitted, necessary data locally and preserve source provenance.
-- No accounts, cloud sync, subscriptions, or payment flows.
-
-## Phase 6 — CSV export (planned)
-
-- Export only user-selected/reviewed records.
-- Escape values correctly and preserve source/provenance where appropriate.
 
 ## Release gates
 

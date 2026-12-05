@@ -232,6 +232,7 @@ try {
         assert.deepEqual(result.supportedCapabilities, [
           'page-metadata',
           'visible-page-information',
+          'visible-listing-fields',
           'structured-data-discovery',
           'public-business-contacts',
           'social-links',
@@ -300,6 +301,7 @@ try {
       for (const [sourceUrl, expectedStatus, expectedCategory] of [
         ['https://www.upwork.com/jobs/sample', 'review-required', 'marketplace'],
         ['https://fiverr.com/search', 'review-required', 'marketplace'],
+        ['https://bikroy.com/en/ads', 'review-required', 'marketplace'],
         ['https://www.99designs.com/contest', 'review-required', 'marketplace'],
         ['https://peopleperhour.com/jobs', 'review-required', 'marketplace'],
         ['https://restricted.leadscope.test/page', 'blocked', 'restricted'],
@@ -463,6 +465,33 @@ try {
       assert.equal(result.extractedFields.length, 0)
       assert.equal(result.pageTitle, null)
     },
+    async function oversizedListingLinkPayloadFailsClosed() {
+      const mock = createDependencies(publicFixture, {
+        readPageDiscoverySnapshot(expectedOrigin, expectedSourceUrl, page) {
+          const snapshot = readPageDiscoverySnapshot(
+            expectedOrigin,
+            expectedSourceUrl,
+            page,
+          )
+          return {
+            ...snapshot,
+            listingCards: [{
+              title: 'A project',
+              text: 'Looking for a WordPress developer for this project.',
+              sourceLocation: 'article.listing-card',
+              evidenceReference: 'visible-card:1',
+              links: [{ href: `https://${'a'.repeat(2_050)}.example`, text: 'View project' }],
+            }],
+          }
+        },
+      })
+      const result = await runManualScan(mock.dependencies)
+
+      assert.equal(result.scanStatus, 'failed')
+      assert.deepEqual(result.extractedFields, [])
+      assert.equal(result.discovery, null)
+      assert.match(result.message, /invalid page discovery information/)
+    },
     async function pageTypeAndOriginMustMatchForAdapterSelection() {
       const policy = evaluateWebsitePolicy({
         url: 'https://docs.example.org/guide',
@@ -545,6 +574,7 @@ try {
               headings: [],
               metadata: [],
               structuredObservations: [],
+              listingCards: [],
               structuredDataStatus: 'none',
               businessContextEvidence: null,
               reason: 'Private context',

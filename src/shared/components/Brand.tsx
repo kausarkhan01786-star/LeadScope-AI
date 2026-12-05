@@ -17,7 +17,3 @@ export function Brand({ compact = false }: BrandProps) {
     </div>
   )
 }
-
-export function DemoBadge() {
-  return <span className="demo-badge">DEMO DATA</span>
-}

@@ -164,6 +164,30 @@ function isPageDiscoverySnapshot(
       typeof link === 'object' && link !== null
       && typeof (link as Record<string, unknown>).href === 'string'
       && typeof (link as Record<string, unknown>).text === 'string') &&
+    Array.isArray(result.listingCards) &&
+    result.listingCards.length <= 100 &&
+    result.listingCards.every((card) => {
+      if (typeof card !== 'object' || card === null) {
+        return false
+      }
+      const listing = card as Record<string, unknown>
+      return typeof listing.title === 'string'
+        && listing.title.length <= 180
+        && typeof listing.text === 'string'
+        && listing.text.length <= 2_000
+        && typeof listing.sourceLocation === 'string'
+        && listing.sourceLocation.length <= 512
+        && typeof listing.evidenceReference === 'string'
+        && listing.evidenceReference.length <= 100
+        && Array.isArray(listing.links)
+        && listing.links.length <= 20
+        && listing.links.every((link) =>
+          typeof link === 'object' && link !== null
+          && typeof (link as Record<string, unknown>).href === 'string'
+          && ((link as Record<string, unknown>).href as string).length <= 2_048
+          && typeof (link as Record<string, unknown>).text === 'string'
+          && ((link as Record<string, unknown>).text as string).length <= 160)
+    }) &&
     Array.isArray(result.headings) &&
     result.headings.every((heading) =>
       typeof heading === 'object' && heading !== null

@@ -110,6 +110,7 @@ const genericWebsiteAdapter: WebsiteAdapter = {
     'page-eligibility',
     'page-metadata',
     'visible-page-information',
+    'visible-listing-fields',
     'structured-data-discovery',
     'public-business-contacts',
     'social-links',
