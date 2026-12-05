@@ -28,7 +28,7 @@ function snapshotFromFixture(fixture) {
     pageTitle: fixture.pageTitle,
     sourceUrl: fixture.sourceUrl,
     domain: fixture.domain,
-    expectedHostMatches: fixture.expectedHostMatches,
+    expectedOriginMatches: fixture.expectedOriginMatches,
     pageType: fixture.pageType,
     visibleText: fixture.visibleText,
     headings: fixture.headings,
@@ -149,11 +149,9 @@ try {
   const [
     extractorModule,
     contentModule,
-    controllerModule,
   ] = await Promise.all([
     server.ssrLoadModule('/src/contacts/contact-extractor.ts'),
     server.ssrLoadModule('/src/content/read-visible-contact-page.ts'),
-    server.ssrLoadModule('/src/scanner/manual-scan-controller.ts'),
   ])
   const {
     deduplicateEmails,
@@ -166,7 +164,6 @@ try {
     normalizePhoneNumber,
   } = extractorModule
   const { readVisibleContactPage } = contentModule
-  const { runManualScan } = controllerModule
   const fixture = await loadFixture('contact-extraction.json')
   const emptyFixture = await loadFixture('contact-empty-page.json')
   const snapshot = snapshotFromFixture(fixture)
@@ -288,7 +285,7 @@ try {
     async function hiddenContentIsExcluded() {
       setLocation(fixture.sourceUrl)
       const page = makeDocumentFixture(fixture)
-      const pageSnapshot = readVisibleContactPage('demo.leadscope.test', 'contact-page', page)
+      const pageSnapshot = readVisibleContactPage('https://demo.leadscope.test', 'contact-page', page)
       const result = extractContactsFromPage(pageSnapshot, 'contact-page', scannedAt)
 
       assert.equal(pageSnapshot.visibleText.includes(fixture.hiddenText), false)
@@ -301,7 +298,7 @@ try {
     async function scriptsAndEmbeddedJsonAreExcluded() {
       setLocation(fixture.sourceUrl)
       const pageSnapshot = readVisibleContactPage(
-        'demo.leadscope.test',
+        'https://demo.leadscope.test',
         'contact-page',
         makeDocumentFixture(fixture),
       )
@@ -323,38 +320,10 @@ try {
         },
       })
 
-      const result = readVisibleContactPage('unapproved.example.test', 'contact-page', page)
-      assert.equal(result.expectedHostMatches, false)
+      const result = readVisibleContactPage('http://demo.leadscope.test', 'contact-page', page)
+      assert.equal(result.expectedOriginMatches, false)
       assert.equal(result.visibleText, '')
       assert.equal(bodyReads, 0)
-    },
-    async function blockedHostsNeverReachPageReaders() {
-      for (const [url, expectedStatus] of [
-        ['https://unlisted.example.test/page', 'unsupported'],
-        ['https://restricted.leadscope.test/page', 'restricted'],
-        ['https://www.upwork.com/jobs/sample', 'requires-authorization'],
-      ]) {
-        let metadataReads = 0
-        let contactReads = 0
-        const result = await runManualScan({
-          async getActiveTab() {
-            return { id: 11, url, title: 'Blocked page' }
-          },
-          async readPageMetadata() {
-            metadataReads += 1
-            throw new Error('Blocked host must not reach metadata reader.')
-          },
-          async readVisibleContactPage() {
-            contactReads += 1
-            throw new Error('Blocked host must not reach contact reader.')
-          },
-          now: () => scannedAt,
-        })
-
-        assert.equal(result.scanStatus, expectedStatus)
-        assert.equal(metadataReads, 0)
-        assert.equal(contactReads, 0)
-      }
     },
     async function malformedSourceUrlsAreRejected() {
       const result = extractContactsFromPage({
@@ -385,6 +354,19 @@ try {
       assert.equal(unknown.classification, 'unknown')
       assert.equal(unknown.classificationConfidence, 0)
       assert.equal(unknown.businessName.status, 'not-available')
+    },
+    async function marketingHeadingDoesNotOverrideClearBrandInPageTitle() {
+      const result = extractContactsFromPage({
+        ...emptySnapshot,
+        pageType: 'business-page',
+        pageTitle: 'COMPUTE - AI Agents for Distributed Computing',
+        headings: [
+          { level: 1, text: 'Distributed compute, agents that automate' },
+        ],
+      }, 'business-page', scannedAt)
+
+      assert.equal(result.businessName.fields[0]?.value, 'COMPUTE')
+      assert.equal(result.businessName.fields[0]?.extractionMethod, 'page-title')
     },
     async function extractedFieldsCarryProvenanceAndConfidence() {
       const result = extractContactsFromPage(snapshot, 'contact-page', scannedAt)

@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --pretty",
     "test": "node tests/run-scanner-tests.mjs && node tests/run-contact-extraction-tests.mjs",
+    "test:manifest": "node tests/verify-manifest.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -1,7 +1,7 @@
 import type { AdapterCapability } from '../adapters/types'
-import type { ContactExtractionResult } from '../contacts/types'
 
 export const pageTypes = [
+  'general-page',
   'business-page',
   'contact-page',
   'job-post',
@@ -14,49 +14,64 @@ export const pageTypes = [
 
 export type PageType = (typeof pageTypes)[number]
 
-export type PlatformSupportStatus =
-  | 'Supported'
-  | 'Requires Authorization'
-  | 'Restricted'
-  | 'Unsupported'
+export type WebsiteCategory =
+  | 'general'
+  | 'marketplace'
+  | 'restricted'
+  | 'unknown'
+
+export type PolicyStatus =
+  | 'supported'
+  | 'limited'
+  | 'review-required'
+  | 'blocked'
+
+export type PageContextStatus =
+  | 'public-candidate'
+  | 'private-or-authenticated'
+  | 'origin-mismatch'
+  | 'unsupported-page-type'
+  | 'unreadable'
 
 export type ScanStatus =
   | 'completed'
-  | 'requires-authorization'
-  | 'restricted'
-  | 'unsupported'
+  | 'review-required'
+  | 'blocked'
   | 'permission-required'
   | 'failed'
 
-export interface WebsitePolicy {
+export interface WebsitePolicyDecision {
   id: string
   name: string
-  domains: readonly string[]
-  hostMatch: 'exact' | 'domain-and-subdomains'
-  supportStatus: PlatformSupportStatus
-  supportedPageTypes: readonly PageType[]
+  origin: string | null
+  domain: string | null
+  category: WebsiteCategory
+  pageType: PageType | null
+  capabilities: readonly AdapterCapability[]
+  accessMethod: 'activeTab' | 'none'
+  status: PolicyStatus
+  reason: string
+  restrictions: readonly string[]
   adapterIds: readonly string[]
-  allowedCapabilities: readonly AdapterCapability[]
-  policyNote: string
 }
 
 export interface ExtractedField {
   name: string
   value: string
   sourceUrl: string
-  visibility: 'public-visible'
+  visibility: 'public-visible' | 'public-metadata'
   extractionMethod: string
   adapterId: string
 }
 
 export interface ScanProvenance {
   initiatedBy: 'user'
-  accessMethod: 'activeTab'
+  accessMethod: 'activeTab' | 'none'
   policyId: string
-  supportStatus: PlatformSupportStatus
+  policyStatus: PolicyStatus
   adapterId: string | null
   adapterVersion: string | null
-  pageTypeSource: 'approved-test-meta' | null
+  pageTypeSource: 'generic-fallback' | 'page-marker' | null
   scannedAt: string
 }
 
@@ -66,16 +81,30 @@ export interface ScanResult {
   domain: string | null
   pageType: PageType | null
   scanStatus: ScanStatus
+  policy: WebsitePolicyDecision
+  supportedCapabilities: readonly AdapterCapability[]
   extractedFields: readonly ExtractedField[]
-  contacts: ContactExtractionResult
   provenance: ScanProvenance
   message: string
 }
 
-export interface ReadPageMetadataResult {
+export interface PageEligibilityReadResult {
+  sourceUrl: string
+  domain: string
+  expectedOriginMatches: boolean
+  pageContext: PageContextStatus
+  pageTypeMarker: string | null
+  reason: string | null
+}
+
+export interface VisiblePageInformationResult {
   pageTitle: string | null
   sourceUrl: string
   domain: string
+  expectedOriginMatches: boolean
+  pageContext: PageContextStatus
   pageTypeMarker: string | null
-  expectedHostMatches: boolean
+  pageDescription: string | null
+  headings: readonly string[]
+  reason: string | null
 }

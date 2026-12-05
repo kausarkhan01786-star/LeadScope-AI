@@ -8,6 +8,7 @@ import type {
 interface ContactExtractionPanelProps {
   result: ContactExtractionResult
   sourceUrl: string | null
+  extractedAt: string | null
 }
 
 function contactFieldValue<Type extends ContactFieldType>(
@@ -65,6 +66,7 @@ function ContactGroup<Type extends ContactFieldType>({
 export function ContactExtractionPanel({
   result,
   sourceUrl,
+  extractedAt,
 }: ContactExtractionPanelProps) {
   const isExtracted = result.status === 'extracted'
   const extractionWasAuthorized = result.status === 'extracted'
@@ -82,7 +84,7 @@ export function ContactExtractionPanel({
       ? 'No supported contact details were visible on the approved page.'
       : result.status === 'invalid-source'
         ? 'Source validation failed; no contact details are available.'
-        : 'Fixture-tested only. Live website contact extraction is disabled.'
+        : 'Contact fields were not inspected because this page is not approved.'
 
   return (
     <section className="contact-panel" aria-labelledby="contact-panel-title">
@@ -117,6 +119,9 @@ export function ContactExtractionPanel({
       <p className="contact-panel-source">
         Scan source: {sourceUrl ?? 'Not Available'}
       </p>
+      {extractedAt && (
+        <p className="contact-panel-source">Extraction time: {extractedAt}</p>
+      )}
       {result.unavailableReason && (
         <p className="contact-unavailable-reason">{result.unavailableReason}</p>
       )}

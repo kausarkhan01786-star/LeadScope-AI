@@ -206,6 +206,23 @@ function isWebsiteLabel(text: string): boolean {
     || /^(?:visit|view)\s+(?:(?:our|the|official|company|business)\s+)?website$/i.test(normalized)
 }
 
+function isBusinessNameCandidate(value: string): boolean {
+  const normalized = value.trim().replace(/\s+/g, ' ')
+  return normalized.length > 1
+    && normalized.length <= 120
+    && !genericNamePattern.test(normalized)
+    && !/[.!?,;:]/.test(normalized)
+    && normalized.split(' ').length <= 6
+}
+
+function titleBusinessName(pageTitle: string): string | null {
+  const titleBrand = pageTitle.split(/\s+(?:\||·|—|–|-)\s+/, 1)[0]?.trim() ?? ''
+  if (isBusinessNameCandidate(titleBrand)) {
+    return titleBrand
+  }
+  return isBusinessNameCandidate(pageTitle) ? pageTitle : null
+}
+
 function uniqueBy<T>(values: readonly T[], keyOf: (value: T) => string): T[] {
   const seen = new Set<string>()
   return values.filter((value) => {
@@ -353,7 +370,7 @@ export function extractContactsFromPage(
   pageType: PageType,
   extractedAt: string,
 ): ContactExtractionResult {
-  const sourceUrl = snapshot.expectedHostMatches
+  const sourceUrl = snapshot.expectedOriginMatches
     ? normalizedSourceUrl(snapshot.sourceUrl, snapshot.domain)
     : null
   if (!sourceUrl) {
@@ -382,12 +399,10 @@ export function extractContactsFromPage(
     .filter(({ text }) => text.length > 1 && text.length <= 120 && !genericNamePattern.test(text))
     .sort((left, right) => left.level - right.level)
   const pageTitle = snapshot.pageTitle?.trim().replace(/\s+/g, ' ') ?? ''
+  const businessHeading = headings.find(({ text }) => isBusinessNameCandidate(text))?.text
+  const titleName = titleBusinessName(pageTitle)
   const businessNameValue = classification.value === 'business'
-    ? headings[0]?.text ?? (
-      pageTitle.length > 1 && pageTitle.length <= 120 && !genericNamePattern.test(pageTitle)
-        ? pageTitle
-        : null
-    )
+    ? businessHeading ?? titleName
     : null
   const businessName = businessNameValue
     ? [makeField<'business-name'>({
@@ -395,8 +410,8 @@ export function extractContactsFromPage(
       value: businessNameValue,
       normalizedValue: null,
       sourceUrl,
-      extractionMethod: headings.length > 0 ? 'visible-business-heading' : 'page-title',
-      confidence: headings.length > 0 ? 0.9 : 0.68,
+      extractionMethod: businessHeading ? 'visible-business-heading' : 'page-title',
+      confidence: businessHeading ? 0.9 : 0.68,
       extractedAt,
     }, classification.value)]
     : []

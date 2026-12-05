@@ -1,0 +1,18 @@
+{
+  "sourceUrl": "https://alpha.example.test/about?campaign=fixture",
+  "pageTitle": "Northwind Studio | About",
+  "pageDescription": "A small design studio serving local businesses.",
+  "headings": [
+    "Northwind Studio",
+    "Our approach"
+  ],
+  "hiddenHeadings": [
+    "Hidden confidential heading must not be returned"
+  ],
+  "visibleLinks": [
+    "Home",
+    "Services",
+    "About"
+  ],
+  "pageTypeMarker": null
+}

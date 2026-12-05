@@ -11,7 +11,8 @@ const server = await createServer({
 
 const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
 const originalLocation = Object.getOwnPropertyDescriptor(globalThis, 'location')
-let readPageMetadata
+let readPageEligibility
+let readVisiblePageInformation
 
 function restoreGlobal(name, descriptor) {
   if (descriptor) {
@@ -21,74 +22,142 @@ function restoreGlobal(name, descriptor) {
   }
 }
 
-function fixtureMetadata(html) {
-  const title = html.match(/<title>([\s\S]*?)<\/title>/i)?.[1]?.trim()
-  const sourceUrl = html.match(/data-test-url="([^"]+)"/i)?.[1]
-  const pageTypeMarker = html.match(
-    /<meta\s+name="leadscope-page-type"\s+content="([^"]+)"/i,
-  )?.[1]
-
-  if (!title || !sourceUrl || !pageTypeMarker) {
-    throw new Error('Scanner fixture is missing title, source URL, or page-type marker.')
-  }
-
-  return { title, sourceUrl, pageTypeMarker }
-}
-
 async function loadFixture(filename) {
-  const html = await readFile(new URL(`./fixtures/${filename}`, import.meta.url), 'utf8')
-  return { html, ...fixtureMetadata(html) }
+  return JSON.parse(
+    await readFile(new URL(`./fixtures/${filename}`, import.meta.url), 'utf8'),
+  )
 }
 
-function withFixtureDocument(fixture, callback) {
-  Object.defineProperty(globalThis, 'document', {
-    configurable: true,
-    value: {
-      title: fixture.title,
-      querySelector(selector) {
-        return selector === 'meta[name="leadscope-page-type"]'
-          ? { content: fixture.pageTypeMarker }
-          : null
+function mockElement(tagName, text = '', content = '', hidden = false) {
+  return {
+    tagName: tagName.toUpperCase(),
+    innerText: text,
+    content,
+    parentElement: null,
+    hasAttribute(name) {
+      return hidden && name === 'hidden'
+    },
+    getAttribute(name) {
+      return hidden && name === 'aria-hidden' ? 'true' : null
+    },
+    getClientRects() {
+      return hidden ? [] : [{}]
+    },
+  }
+}
+
+function mockDocument(fixture) {
+  const headings = [
+    ...fixture.headings.map((heading) => mockElement('h2', heading)),
+    ...(fixture.hiddenHeadings ?? []).map((heading) =>
+      mockElement('h2', heading, '', true)),
+  ]
+  const links = fixture.visibleLinks.map((text) => mockElement('a', text))
+  const controls = [...links]
+  const passwordFields = fixture.passwordField
+    ? [mockElement('input')]
+    : []
+  const metadata = new Map([
+    ['meta[name="description"]', fixture.pageDescription ?? null],
+    ['meta[name="leadscope-page-type"]', fixture.pageTypeMarker ?? null],
+  ])
+  let titleReads = 0
+
+  const page = {
+    body: {},
+    defaultView: {
+      getComputedStyle() {
+        return { display: 'block', visibility: 'visible', opacity: '1' }
       },
     },
+    get title() {
+      titleReads += 1
+      return fixture.pageTitle
+    },
+    querySelector(selector) {
+      const content = metadata.get(selector)
+      return content ? mockElement('meta', '', content) : null
+    },
+    querySelectorAll(selector) {
+      if (selector === 'input[type="password"]') {
+        return passwordFields
+      }
+      if (selector === 'a[href], button, [role="button"]') {
+        return controls
+      }
+      if (selector === 'h1, h2') {
+        return headings
+      }
+      if (selector === 'a[href]') {
+        return links
+      }
+      return []
+    },
+    get titleReads() {
+      return titleReads
+    },
+  }
+
+  return page
+}
+
+function setGlobals(fixture) {
+  const page = mockDocument(fixture)
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: page,
   })
   Object.defineProperty(globalThis, 'location', {
     configurable: true,
     value: new URL(fixture.sourceUrl),
   })
-
-  try {
-    return callback()
-  } finally {
-    restoreGlobal('document', originalDocument)
-    restoreGlobal('location', originalLocation)
-  }
+  return page
 }
 
-function createDependencies(fixture) {
-  let metadataReadCount = 0
-  let contactReadCount = 0
+function createDependencies(fixture, readers = {}) {
+  let eligibilityReadCount = 0
+  let informationReadCount = 0
+  const page = setGlobals(fixture)
+
   return {
-    get metadataReads() {
-      return metadataReadCount
+    get eligibilityReads() {
+      return eligibilityReadCount
     },
-    get contactReads() {
-      return contactReadCount
+    get informationReads() {
+      return informationReadCount
     },
+    page,
     dependencies: {
       async getActiveTab() {
-        return { id: 7, url: fixture.sourceUrl, title: fixture.title }
+        return { id: 7, url: fixture.sourceUrl }
       },
-      async readPageMetadata(_tabId, expectedHostname) {
-        metadataReadCount += 1
-        return withFixtureDocument(
-          fixture,
-          () => readPageMetadata(expectedHostname),
+      async readPageEligibility(tabId, expectedOrigin) {
+        assert.equal(tabId, 7)
+        eligibilityReadCount += 1
+        if (readers.readPageEligibility) {
+          return readers.readPageEligibility(expectedOrigin, page)
+        }
+        return readPageEligibility(expectedOrigin, page)
+      },
+      async readVisiblePageInformation(
+        tabId,
+        expectedOrigin,
+        expectedSourceUrl,
+      ) {
+        assert.equal(tabId, 7)
+        informationReadCount += 1
+        if (readers.readVisiblePageInformation) {
+          return readers.readVisiblePageInformation(
+            expectedOrigin,
+            expectedSourceUrl,
+            page,
+          )
+        }
+        return readVisiblePageInformation(
+          expectedOrigin,
+          expectedSourceUrl,
+          page,
         )
-      },
-      async readVisibleContactPage() {
-        contactReadCount += 1
-        throw new Error('Contact reading is not approved by the Phase 2A test policy.')
       },
       now: () => '2026-12-05T00:00:00.000Z',
     },
@@ -96,180 +165,376 @@ function createDependencies(fixture) {
 }
 
 try {
-  const [controllerModule, policyModule, contentModule] = await Promise.all([
+  const [
+    controllerModule,
+    policyModule,
+    eligibilityModule,
+    informationModule,
+    adapterModule,
+  ] = await Promise.all([
     server.ssrLoadModule('/src/scanner/manual-scan-controller.ts'),
     server.ssrLoadModule('/src/scanner/website-policy-registry.ts'),
-    server.ssrLoadModule('/src/content/read-page-metadata.ts'),
+    server.ssrLoadModule('/src/content/read-page-eligibility.ts'),
+    server.ssrLoadModule('/src/content/read-visible-page-information.ts'),
+    server.ssrLoadModule('/src/adapters/generic-website-adapter.ts'),
   ])
   const { runManualScan } = controllerModule
-  const { getWebsitePolicy } = policyModule
-  readPageMetadata = contentModule.readPageMetadata
+  const { evaluateWebsitePolicy, getWebsitePolicyRule } = policyModule
+  readPageEligibility = eligibilityModule.readPageEligibility
+  readVisiblePageInformation = informationModule.readVisiblePageInformation
+  const { adapterRegistry, runAdapter } = adapterModule
+  const publicFixture = await loadFixture('generic-page-public.json')
+  const privateFixture = await loadFixture('generic-page-private.json')
 
   const checks = [
-    async function approvedBusinessFixture() {
-      const fixture = await loadFixture('approved-business.html')
-      const mock = createDependencies(fixture)
-      const result = await runManualScan(mock.dependencies)
-
-      assert.equal(result.scanStatus, 'completed', JSON.stringify(result))
-      assert.equal(result.pageTitle, fixture.title)
-      assert.equal(result.sourceUrl, 'https://demo.leadscope.test/business')
-      assert.equal(result.domain, 'demo.leadscope.test')
-      assert.equal(result.pageType, 'business-page')
-      assert.deepEqual(result.extractedFields, [])
-      assert.equal(result.provenance.adapterId, 'approved-test-generic')
-      assert.equal(result.provenance.pageTypeSource, 'approved-test-meta')
-      assert.equal(result.contacts.status, 'not-authorized')
-      assert.equal(mock.metadataReads, 1)
-      assert.equal(mock.contactReads, 0)
-    },
-    async function publicContactFixtureIsNotExtracted() {
-      const fixture = await loadFixture('public-contact-page.html')
-      assert.match(fixture.html, /hello@sample\.leadscope\.test/)
-      assert.match(fixture.html, /\+1 \(555\) 010-0100/)
-      assert.match(fixture.html, /private@sample\.leadscope\.test/)
-
-      const mock = createDependencies(fixture)
-      const result = await runManualScan(mock.dependencies)
-      const serializedResult = JSON.stringify(result)
-
-      assert.equal(result.scanStatus, 'completed')
-      assert.equal(result.pageType, 'contact-page')
-      assert.deepEqual(result.extractedFields, [])
-      assert.equal(serializedResult.includes('hello@sample.leadscope.test'), false)
-      assert.equal(serializedResult.includes('555) 010-0100'), false)
-      assert.equal(serializedResult.includes('private@sample.leadscope.test'), false)
-      assert.equal(result.contacts.status, 'not-authorized')
-      assert.equal(mock.contactReads, 0)
-    },
-    async function unsupportedDomainIsBlockedBeforePageRead() {
-      const fixture = await loadFixture('unsupported-domain.html')
-      const mock = createDependencies(fixture)
-      const result = await runManualScan(mock.dependencies)
-
-      assert.equal(getWebsitePolicy('unlisted.example.test').supportStatus, 'Unsupported')
-      assert.equal(result.scanStatus, 'unsupported')
-      assert.equal(result.provenance.adapterId, null)
-      assert.deepEqual(result.extractedFields, [])
-      assert.equal(mock.metadataReads, 0)
-      assert.equal(mock.contactReads, 0)
-    },
-    async function restrictedPlatformIsBlockedBeforePageRead() {
-      const fixture = await loadFixture('restricted-platform.html')
-      const mock = createDependencies(fixture)
-      const result = await runManualScan(mock.dependencies)
-
-      assert.equal(getWebsitePolicy('restricted.leadscope.test').supportStatus, 'Restricted')
-      assert.equal(result.scanStatus, 'restricted')
-      assert.equal(result.provenance.adapterId, null)
-      assert.deepEqual(result.extractedFields, [])
-      assert.equal(mock.metadataReads, 0)
-      assert.equal(mock.contactReads, 0)
-    },
-    async function marketplaceAuthorizationBlocksPageRead() {
-      const fixture = await loadFixture('approved-business.html')
-      fixture.sourceUrl = 'https://www.upwork.com/jobs/sample'
-      const mock = createDependencies(fixture)
-      const result = await runManualScan(mock.dependencies)
-
-      assert.equal(result.scanStatus, 'requires-authorization')
-      assert.equal(result.provenance.supportStatus, 'Requires Authorization')
-      assert.equal(mock.metadataReads, 0)
-      assert.equal(mock.contactReads, 0)
-    },
-    async function unsupportedPageTypeDoesNotSelectAdapter() {
-      const fixture = await loadFixture('approved-business.html')
-      fixture.pageTypeMarker = 'job-post'
-      const mock = createDependencies(fixture)
-      const result = await runManualScan(mock.dependencies)
-
-      assert.equal(result.scanStatus, 'unsupported')
-      assert.equal(result.pageType, 'job-post')
-      assert.equal(result.provenance.adapterId, null)
-      assert.equal(mock.metadataReads, 1)
-      assert.equal(mock.contactReads, 0)
-    },
-    async function nonHttpTabsAreNeverInjected() {
-      const fixture = await loadFixture('approved-business.html')
-      let metadataReadCount = 0
-      const result = await runManualScan({
-        async getActiveTab() {
-          return { id: 8, url: 'chrome://extensions', title: 'Extensions' }
-        },
-        async readPageMetadata() {
-          metadataReadCount += 1
-          return {
-            pageTitle: 'Should not be read',
-            sourceUrl: fixture.sourceUrl,
-            domain: 'demo.leadscope.test',
-            pageTypeMarker: 'business-page',
-            expectedHostMatches: true,
-          }
-        },
-        now: () => '2026-12-05T00:00:00.000Z',
-      })
-
-      assert.equal(result.scanStatus, 'unsupported')
-      assert.equal(metadataReadCount, 0)
-    },
-    async function malformedTabUrlsAreNeverInjected() {
-      let metadataReadCount = 0
-      const result = await runManualScan({
-        async getActiveTab() {
-          return { id: 8, url: 'not a valid URL', title: 'Invalid URL' }
-        },
-        async readPageMetadata() {
-          metadataReadCount += 1
-          throw new Error('Must not execute')
-        },
-        now: () => '2026-12-05T00:00:00.000Z',
-      })
-
-      assert.equal(result.scanStatus, 'unsupported')
-      assert.equal(metadataReadCount, 0)
-    },
-    async function injectedMetadataMustMatchItsSourceDomain() {
-      const fixture = await loadFixture('approved-business.html')
-      const result = await runManualScan({
-        async getActiveTab() {
-          return { id: 7, url: fixture.sourceUrl, title: fixture.title }
-        },
-        async readPageMetadata() {
-          return {
-            pageTitle: fixture.title,
-            sourceUrl: 'https://unlisted.example.test/business',
-            domain: 'demo.leadscope.test',
-            pageTypeMarker: 'business-page',
-            expectedHostMatches: true,
-          }
-        },
-        now: () => '2026-12-05T00:00:00.000Z',
-      })
-
-      assert.equal(result.scanStatus, 'failed')
-      assert.equal(result.provenance.adapterId, null)
-      assert.deepEqual(result.extractedFields, [])
-    },
-    async function priorityMarketplacesRequireAuthorization() {
-      for (const hostname of [
-        'fiverr.com',
-        'www.upwork.com',
-        'freelancer.com',
-        '99designs.com',
+    async function unrelatedHttpsOriginsUseTheSameGenericAdapter() {
+      for (const sourceUrl of [
+        publicFixture.sourceUrl,
+        'https://docs.example.org/guide',
+        'https://v0-compute-11.vercel.app/',
       ]) {
+        const fixture = { ...publicFixture, sourceUrl }
+        const mock = createDependencies(fixture)
+        const result = await runManualScan(mock.dependencies)
+
+        assert.equal(result.scanStatus, 'completed', JSON.stringify(result))
+        assert.equal(result.policy.status, 'limited')
+        assert.equal(result.policy.category, 'general')
+        assert.equal(result.pageType, 'general-page')
+        assert.equal(result.provenance.adapterId, 'generic-website')
+        assert.deepEqual(result.supportedCapabilities, [
+          'page-metadata',
+          'visible-page-information',
+        ])
         assert.equal(
-          getWebsitePolicy(hostname).supportStatus,
-          'Requires Authorization',
-          `${hostname} must remain blocked pending review.`,
+          result.supportedCapabilities.includes('public-business-contacts'),
+          false,
         )
+        assert.equal(
+          JSON.stringify(result).includes('Hidden confidential heading'),
+          false,
+        )
+        assert.equal(mock.eligibilityReads, 1)
+        assert.equal(mock.informationReads, 1)
+      }
+    },
+    async function unknownHttpsOriginGetsOnlyAnEligibilityProbeInitially() {
+      const decision = evaluateWebsitePolicy({
+        url: 'https://unlisted.example.test/page',
+        stage: 'eligibility',
+      })
+
+      assert.equal(decision.status, 'limited')
+      assert.equal(decision.origin, 'https://unlisted.example.test')
+      assert.deepEqual(decision.capabilities, ['page-eligibility'])
+      assert.deepEqual(decision.adapterIds, ['generic-website'])
+      assert.match(decision.reason, /eligibility check/)
+    },
+    async function httpIsRejectedBeforeAnyPageReaderRuns() {
+      const fixture = {
+        ...publicFixture,
+        sourceUrl: 'http://alpha.example.test/about',
+      }
+      const mock = createDependencies(fixture)
+      const result = await runManualScan(mock.dependencies)
+
+      assert.equal(result.policy.status, 'review-required')
+      assert.equal(result.scanStatus, 'review-required')
+      assert.equal(mock.eligibilityReads, 0)
+      assert.equal(mock.informationReads, 0)
+    },
+    async function invalidAndUnsupportedUrlsAreRejectedBeforeReading() {
+      for (const sourceUrl of [
+        'not a URL',
+        'chrome://extensions',
+        'file:///C:/private/page.html',
+        'https://user:password@example.test/',
+      ]) {
+        let readerCalls = 0
+        const result = await runManualScan({
+          async getActiveTab() {
+            return { id: 7, url: sourceUrl }
+          },
+          async readPageEligibility() {
+            readerCalls += 1
+            throw new Error('Must not execute')
+          },
+          async readVisiblePageInformation() {
+            readerCalls += 1
+            throw new Error('Must not execute')
+          },
+          now: () => '2026-12-05T00:00:00.000Z',
+        })
+
+        assert.equal(result.scanStatus, 'blocked', sourceUrl)
+        assert.equal(readerCalls, 0, sourceUrl)
+      }
+    },
+    async function marketplaceAndRestrictedHostsAreStoppedBeforeInjection() {
+      for (const [sourceUrl, expectedStatus, expectedCategory] of [
+        ['https://www.upwork.com/jobs/sample', 'review-required', 'marketplace'],
+        ['https://fiverr.com/search', 'review-required', 'marketplace'],
+        ['https://www.99designs.com/contest', 'review-required', 'marketplace'],
+        ['https://peopleperhour.com/jobs', 'review-required', 'marketplace'],
+        ['https://restricted.leadscope.test/page', 'blocked', 'restricted'],
+      ]) {
+        let readerCalls = 0
+        const result = await runManualScan({
+          async getActiveTab() {
+            return { id: 7, url: sourceUrl }
+          },
+          async readPageEligibility() {
+            readerCalls += 1
+            throw new Error('Blocked host must not reach a reader.')
+          },
+          async readVisiblePageInformation() {
+            readerCalls += 1
+            throw new Error('Blocked host must not reach a reader.')
+          },
+          now: () => '2026-12-05T00:00:00.000Z',
+        })
+
+        assert.equal(result.policy.status, expectedStatus)
+        assert.equal(result.policy.category, expectedCategory)
+        assert.equal(readerCalls, 0)
       }
 
-      assert.equal(getWebsitePolicy('notupwork.com').supportStatus, 'Unsupported')
       assert.equal(
-        getWebsitePolicy('sub.demo.leadscope.test').supportStatus,
-        'Unsupported',
-        'The approved test host must match exactly.',
+        getWebsitePolicyRule('jobs.upwork.com')?.status,
+        'review-required',
       )
+      assert.equal(getWebsitePolicyRule('notupwork.com'), null)
+    },
+    async function ambiguousPrivateRoutesAreNotInjected() {
+      for (const sourceUrl of [
+        'https://alpha.example.test/account/profile',
+        'https://alpha.example.test/#/dashboard',
+      ]) {
+        const fixture = { ...publicFixture, sourceUrl }
+        const mock = createDependencies(fixture)
+        const result = await runManualScan(mock.dependencies)
+
+        assert.equal(result.policy.status, 'review-required')
+        assert.equal(mock.eligibilityReads, 0)
+        assert.equal(mock.informationReads, 0)
+      }
+    },
+    async function visibleAuthenticationControlsStopBeforePageInformationRead() {
+      const fixture = {
+        ...privateFixture,
+        sourceUrl: 'https://alpha.example.test/private',
+      }
+      const mock = createDependencies(fixture)
+      const result = await runManualScan(mock.dependencies)
+
+      assert.equal(result.scanStatus, 'blocked')
+      assert.equal(result.policy.status, 'blocked')
+      assert.equal(mock.eligibilityReads, 1)
+      assert.equal(mock.informationReads, 0)
+      assert.equal(mock.page.titleReads, 0)
+      assert.equal(result.pageTitle, null)
+      assert.equal(result.extractedFields.length, 0)
+      assert.equal(
+        JSON.stringify(result).includes('must not be returned'),
+        false,
+      )
+    },
+    async function specializedPageTypesRequireSeparateReview() {
+      const fixture = {
+        ...publicFixture,
+        pageTypeMarker: 'job-post',
+      }
+      const mock = createDependencies(fixture)
+      const result = await runManualScan(mock.dependencies)
+
+      assert.equal(result.scanStatus, 'review-required')
+      assert.equal(result.pageType, 'job-post')
+      assert.equal(mock.eligibilityReads, 1)
+      assert.equal(mock.informationReads, 0)
+      assert.equal(mock.page.titleReads, 0)
+    },
+    async function redirectedOriginIsBlockedBeforeVisibleInformationRead() {
+      const mock = createDependencies(publicFixture, {
+        readPageEligibility() {
+          return {
+            sourceUrl: 'https://redirect.example.org/changed',
+            domain: 'redirect.example.org',
+            expectedOriginMatches: false,
+            pageContext: 'origin-mismatch',
+            pageTypeMarker: null,
+            reason: 'Origin changed',
+          }
+        },
+      })
+      const result = await runManualScan(mock.dependencies)
+
+      assert.equal(result.scanStatus, 'blocked')
+      assert.equal(result.extractedFields.length, 0)
+      assert.equal(mock.informationReads, 0)
+    },
+    async function sameOriginNavigationDuringReadDoesNotReturnPageFields() {
+      const mock = createDependencies(publicFixture, {
+        readVisiblePageInformation(expectedOrigin, _expectedSourceUrl, page) {
+          Object.defineProperty(globalThis, 'location', {
+            configurable: true,
+            value: new URL('https://alpha.example.test/private'),
+          })
+          return readVisiblePageInformation(
+            expectedOrigin,
+            publicFixture.sourceUrl,
+            page,
+          )
+        },
+      })
+      const result = await runManualScan(mock.dependencies)
+
+      assert.equal(result.scanStatus, 'blocked')
+      assert.equal(result.extractedFields.length, 0)
+      assert.equal(result.pageTitle, null)
+    },
+    async function pageTypeAndOriginMustMatchForAdapterSelection() {
+      const policy = evaluateWebsitePolicy({
+        url: 'https://docs.example.org/guide',
+        stage: 'observation',
+        pageContext: 'public-candidate',
+        pageTypeMarker: null,
+      })
+      const context = {
+        pageTitle: null,
+        sourceUrl: 'https://docs.example.org/guide',
+        domain: 'docs.example.org',
+        origin: 'https://docs.example.org',
+        pageType: 'general-page',
+        requestedCapabilities: policy.capabilities,
+      }
+
+      assert.equal(adapterRegistry.select(policy, context)?.id, 'generic-website')
+      assert.equal(
+        adapterRegistry.select(policy, {
+          ...context,
+          origin: 'https://other.example.test',
+        }),
+        null,
+      )
+      assert.equal(
+        adapterRegistry.select(policy, {
+          ...context,
+          pageType: 'job-post',
+        }),
+        null,
+      )
+    },
+    async function adapterRunnerRejectsBlockedPolicyAndMismatchedSource() {
+      const policy = evaluateWebsitePolicy({
+        url: 'https://docs.example.org/guide',
+        stage: 'observation',
+        pageContext: 'public-candidate',
+        pageTypeMarker: null,
+      })
+      const context = {
+        pageTitle: null,
+        sourceUrl: 'https://docs.example.org/guide',
+        domain: 'docs.example.org',
+        origin: 'https://docs.example.org',
+        pageType: 'general-page',
+        requestedCapabilities: policy.capabilities,
+      }
+      const adapter = adapterRegistry.select(policy, context)
+
+      assert.ok(adapter)
+      await assert.rejects(
+        runAdapter(adapter, context, { ...policy, status: 'blocked' }),
+        /not approved/,
+      )
+      await assert.rejects(
+        runAdapter(
+          adapter,
+          { ...context, sourceUrl: 'https://other.example.test/guide' },
+          policy,
+        ),
+        /not approved/,
+      )
+      await assert.rejects(
+        runAdapter(
+          adapter,
+          {
+            ...context,
+            observation: {
+              pageTitle: null,
+              sourceUrl: context.sourceUrl,
+              domain: context.domain,
+              expectedOriginMatches: true,
+              pageContext: 'private-or-authenticated',
+              pageTypeMarker: null,
+              pageDescription: null,
+              headings: [],
+              reason: 'Private context',
+            },
+          },
+          policy,
+        ),
+        /not approved/,
+      )
+    },
+    async function publicMetadataAndHeadingsCarrySourceProvenance() {
+      const mock = createDependencies(publicFixture)
+      const result = await runManualScan(mock.dependencies)
+
+      assert.equal(result.pageTitle, 'Northwind Studio | About')
+      assert.equal(result.sourceUrl, 'https://alpha.example.test/about')
+      assert.deepEqual(
+        result.extractedFields.map((field) => field.name),
+        ['Page description', 'Visible heading', 'Visible heading'],
+      )
+      for (const field of result.extractedFields) {
+        assert.equal(field.sourceUrl, result.sourceUrl)
+        assert.equal(field.adapterId, 'generic-website')
+        assert.ok(
+          ['public-visible', 'public-metadata'].includes(field.visibility),
+        )
+        assert.ok(field.extractionMethod)
+      }
+      assert.equal(
+        result.provenance.scannedAt,
+        '2026-12-05T00:00:00.000Z',
+      )
+      assert.equal(result.provenance.policyStatus, 'limited')
+    },
+    async function injectedReaderFunctionsWorkWithoutModuleClosures() {
+      const page = setGlobals(publicFixture)
+      const serializedEligibilityReader = new Function(
+        `return (${readPageEligibility.toString()})`,
+      )()
+      const serializedInformationReader = new Function(
+        `return (${readVisiblePageInformation.toString()})`,
+      )()
+      const eligibility = serializedEligibilityReader(
+        'https://alpha.example.test',
+        page,
+      )
+      const information = serializedInformationReader(
+        'https://alpha.example.test',
+        publicFixture.sourceUrl,
+        page,
+      )
+
+      assert.equal(eligibility.pageContext, 'public-candidate')
+      assert.equal(information.pageContext, 'public-candidate')
+      assert.equal(information.pageTitle, publicFixture.pageTitle)
+      assert.equal(information.headings.length, 2)
+    },
+    async function failedInjectionHasExplicitSafeErrorState() {
+      const mock = createDependencies(publicFixture, {
+        readPageEligibility() {
+          throw new controllerModule.ScannerAccessError('Access denied.')
+        },
+      })
+      const result = await runManualScan(mock.dependencies)
+
+      assert.equal(result.scanStatus, 'permission-required')
+      assert.equal(result.pageTitle, null)
+      assert.equal(result.extractedFields.length, 0)
+      assert.match(result.message, /Access denied/)
     },
   ]
 
@@ -278,7 +543,7 @@ try {
     console.log(`PASS ${check.name}`)
   }
 
-  console.log(`\n${checks.length} scanner foundation tests passed.`)
+  console.log(`\n${checks.length} universal scanner tests passed.`)
 } finally {
   restoreGlobal('document', originalDocument)
   restoreGlobal('location', originalLocation)

@@ -1,42 +1,48 @@
-import type { AdapterRegistry, WebsiteAdapter } from '../adapters/types'
-import { adapterRegistry, runAdapter } from '../adapters/approved-test-generic-adapter'
-import { readPageMetadata } from '../content/read-page-metadata'
-import { readVisibleContactPage } from '../content/read-visible-contact-page'
-import { extractContactsFromPage, unavailableContactExtraction } from '../contacts/contact-extractor'
-import type { ContactExtractionResult, ContactPageSnapshot } from '../contacts/types'
-import {
-  getWebsitePolicy,
-  normalizeHostname,
-  unsupportedWebsitePolicy,
-} from './website-policy-registry'
 import type {
+  AdapterContext,
+  AdapterRegistry,
+  WebsiteAdapter,
+} from '../adapters/types'
+import {
+  adapterRegistry,
+  runAdapter,
+} from '../adapters/generic-website-adapter'
+import { readPageEligibility } from '../content/read-page-eligibility'
+import { readVisiblePageInformation } from '../content/read-visible-page-information'
+import { evaluateWebsitePolicy } from './website-policy-registry'
+import type {
+  PageEligibilityReadResult,
   PageType,
-  PlatformSupportStatus,
-  ReadPageMetadataResult,
   ScanResult,
   ScanStatus,
-  WebsitePolicy,
+  VisiblePageInformationResult,
+  WebsitePolicyDecision,
 } from './types'
 import { pageTypes } from './types'
 
 export interface ActiveTabContext {
   id?: number
   url?: string
-  title?: string
 }
 
 export interface ManualScanDependencies {
   getActiveTab: () => Promise<ActiveTabContext | null>
-  readPageMetadata: (
+  readPageEligibility: (
     tabId: number,
-    expectedHostname: string,
-  ) => Promise<ReadPageMetadataResult>
-  readVisibleContactPage?: (
+    expectedOrigin: string,
+  ) => Promise<PageEligibilityReadResult>
+  readVisiblePageInformation: (
     tabId: number,
-    expectedHostname: string,
-    pageType: PageType,
-  ) => Promise<ContactPageSnapshot>
+    expectedOrigin: string,
+    expectedSourceUrl: string,
+  ) => Promise<VisiblePageInformationResult>
   now: () => string
+}
+
+interface PageAddress {
+  sourceUrl: string
+  origin: string
+  domain: string
 }
 
 export class ScannerAccessError extends Error {
@@ -46,29 +52,27 @@ export class ScannerAccessError extends Error {
   }
 }
 
-function isPageType(value: string | null): value is PageType {
-  return value !== null && pageTypes.some((pageType) => pageType === value)
-}
-
-function parseHttpPageUrl(sourceUrl: string): { sourceUrl: string; domain: string } | null {
-  let url: URL
+function parsePageAddress(sourceUrl: string): PageAddress | null {
   try {
-    url = new URL(sourceUrl)
+    const url = new URL(sourceUrl)
+    if (
+      (url.protocol !== 'https:' && url.protocol !== 'http:') ||
+      url.username ||
+      url.password ||
+      !url.hostname
+    ) {
+      return null
+    }
+
+    url.search = ''
+    url.hash = ''
+    return {
+      sourceUrl: url.toString(),
+      origin: url.origin,
+      domain: url.hostname.toLowerCase().replace(/\.$/, ''),
+    }
   } catch {
     return null
-  }
-
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    return null
-  }
-
-  url.username = ''
-  url.password = ''
-  url.search = ''
-  url.hash = ''
-  return {
-    sourceUrl: url.toString(),
-    domain: normalizeHostname(url.hostname),
   }
 }
 
@@ -76,55 +80,103 @@ function samePageLocation(left: string, right: string): boolean {
   try {
     const leftUrl = new URL(left)
     const rightUrl = new URL(right)
-    return leftUrl.origin === rightUrl.origin
-      && leftUrl.pathname === rightUrl.pathname
-      && leftUrl.search === rightUrl.search
+    return (
+      leftUrl.origin === rightUrl.origin &&
+      leftUrl.pathname === rightUrl.pathname &&
+      leftUrl.search === rightUrl.search
+    )
   } catch {
     return false
   }
 }
 
-function statusForPolicy(status: PlatformSupportStatus): ScanStatus {
+function isPageType(value: string | null): value is PageType {
+  return value !== null && pageTypes.some((pageType) => pageType === value)
+}
+
+function isPageEligibilityResult(
+  value: unknown,
+): value is PageEligibilityReadResult {
+  if (typeof value !== 'object' || value === null) {
+    return false
+  }
+  const result = value as Record<string, unknown>
+  return (
+    typeof result.sourceUrl === 'string' &&
+    typeof result.domain === 'string' &&
+    typeof result.expectedOriginMatches === 'boolean' &&
+    typeof result.pageContext === 'string' &&
+    (result.pageTypeMarker === null ||
+      typeof result.pageTypeMarker === 'string') &&
+    (result.reason === null || typeof result.reason === 'string')
+  )
+}
+
+function isVisiblePageInformation(
+  value: unknown,
+): value is VisiblePageInformationResult {
+  if (typeof value !== 'object' || value === null) {
+    return false
+  }
+  const result = value as Record<string, unknown>
+  return (
+    (result.pageTitle === null || typeof result.pageTitle === 'string') &&
+    typeof result.sourceUrl === 'string' &&
+    typeof result.domain === 'string' &&
+    typeof result.expectedOriginMatches === 'boolean' &&
+    typeof result.pageContext === 'string' &&
+    (result.pageTypeMarker === null ||
+      typeof result.pageTypeMarker === 'string') &&
+    (result.pageDescription === null ||
+      typeof result.pageDescription === 'string') &&
+    Array.isArray(result.headings) &&
+    result.headings.every((heading) => typeof heading === 'string') &&
+    (result.reason === null || typeof result.reason === 'string')
+  )
+}
+
+function policyStatusToScanStatus(status: WebsitePolicyDecision['status']): ScanStatus {
   switch (status) {
-    case 'Supported':
+    case 'supported':
+    case 'limited':
       return 'completed'
-    case 'Requires Authorization':
-      return 'requires-authorization'
-    case 'Restricted':
-      return 'restricted'
-    case 'Unsupported':
-      return 'unsupported'
+    case 'review-required':
+      return 'review-required'
+    case 'blocked':
+      return 'blocked'
   }
 }
 
 function makeResult(
-  policy: WebsitePolicy,
+  policy: WebsitePolicyDecision,
   now: string,
-  values: Partial<Pick<ScanResult, 'pageTitle' | 'sourceUrl' | 'domain' | 'pageType'>> & {
+  values: {
     scanStatus: ScanStatus
     message: string
-    adapter?: WebsiteAdapter
+    pageTitle?: string | null
+    sourceUrl?: string | null
+    domain?: string | null
+    pageType?: PageType | null
+    adapter?: WebsiteAdapter | null
     extractedFields?: ScanResult['extractedFields']
-    contacts?: ContactExtractionResult
+    supportedCapabilities?: ScanResult['supportedCapabilities']
     pageTypeSource?: ScanResult['provenance']['pageTypeSource']
   },
 ): ScanResult {
   return {
     pageTitle: values.pageTitle ?? null,
     sourceUrl: values.sourceUrl ?? null,
-    domain: values.domain ?? null,
-    pageType: values.pageType ?? null,
+    domain: values.domain ?? policy.domain,
+    pageType: values.pageType ?? policy.pageType,
     scanStatus: values.scanStatus,
+    policy,
+    supportedCapabilities: values.supportedCapabilities ?? [],
     extractedFields: values.extractedFields ?? [],
-    contacts: values.contacts ?? unavailableContactExtraction(
-      'not-authorized',
-      'Contact extraction is not approved for this page; no contact data was inspected.',
-    ),
     provenance: {
       initiatedBy: 'user',
-      accessMethod: 'activeTab',
+      accessMethod: policy.accessMethod,
       policyId: policy.id,
-      supportStatus: policy.supportStatus,
+      policyStatus: policy.status,
       adapterId: values.adapter?.id ?? null,
       adapterVersion: values.adapter?.version ?? null,
       pageTypeSource: values.pageTypeSource ?? null,
@@ -134,69 +186,38 @@ function makeResult(
   }
 }
 
-function blockedMessage(policy: WebsitePolicy): string {
-  switch (policy.supportStatus) {
-    case 'Requires Authorization':
-      return `${policy.name} is blocked until platform access and policy authorization are reviewed.`
-    case 'Restricted':
-      return `${policy.name} is restricted. No page content was read.`
-    case 'Unsupported':
-      return 'This domain is not explicitly approved. No page content was read.'
-    case 'Supported':
-      return 'This page is not supported by an approved adapter. No page content was read.'
+function decisionWithoutAdapter(
+  policy: WebsitePolicyDecision,
+  reason: string,
+): WebsitePolicyDecision {
+  return {
+    ...policy,
+    status: 'review-required',
+    capabilities: [],
+    accessMethod: 'none',
+    reason,
+    adapterIds: [],
   }
 }
 
-function isReadPageMetadataResult(value: unknown): value is ReadPageMetadataResult {
-  if (typeof value !== 'object' || value === null) {
-    return false
-  }
-
-  const metadata = value as Record<string, unknown>
-  return (metadata.pageTitle === null || typeof metadata.pageTitle === 'string')
-    && typeof metadata.sourceUrl === 'string'
-    && typeof metadata.domain === 'string'
-    && (metadata.pageTypeMarker === null || typeof metadata.pageTypeMarker === 'string')
-    && typeof metadata.expectedHostMatches === 'boolean'
-}
-
-function isContactPageSnapshot(value: unknown): value is ContactPageSnapshot {
-  if (typeof value !== 'object' || value === null) {
-    return false
-  }
-  const snapshot = value as Record<string, unknown>
-  return (snapshot.pageTitle === null || typeof snapshot.pageTitle === 'string')
-    && typeof snapshot.sourceUrl === 'string'
-    && typeof snapshot.domain === 'string'
-    && typeof snapshot.expectedHostMatches === 'boolean'
-    && typeof snapshot.pageType === 'string'
-    && typeof snapshot.visibleText === 'string'
-    && Array.isArray(snapshot.headings)
-    && snapshot.headings.every((heading) => typeof heading === 'object'
-      && heading !== null
-      && ((heading as Record<string, unknown>).level === 1
-        || (heading as Record<string, unknown>).level === 2)
-      && typeof (heading as Record<string, unknown>).text === 'string')
-    && Array.isArray(snapshot.links)
-    && snapshot.links.every((link) => typeof link === 'object'
-      && link !== null
-      && typeof (link as Record<string, unknown>).href === 'string'
-      && typeof (link as Record<string, unknown>).text === 'string')
-}
-
-function mapReadFailure(error: unknown, policy: WebsitePolicy, now: string, context: {
+function buildAdapterContext(options: {
   pageTitle: string | null
   sourceUrl: string
   domain: string
-}): ScanResult {
-  const accessDenied = error instanceof ScannerAccessError
-  return makeResult(policy, now, {
-    ...context,
-    scanStatus: accessDenied ? 'permission-required' : 'failed',
-    message: error instanceof Error
-      ? error.message
-      : 'Page metadata could not be read. No page content was saved.',
-  })
+  origin: string
+  pageType: PageType
+  requestedCapabilities: AdapterContext['requestedCapabilities']
+  observation?: VisiblePageInformationResult
+}): AdapterContext {
+  return {
+    pageTitle: options.pageTitle,
+    sourceUrl: options.sourceUrl,
+    domain: options.domain,
+    origin: options.origin,
+    pageType: options.pageType,
+    requestedCapabilities: options.requestedCapabilities,
+    ...(options.observation ? { observation: options.observation } : {}),
+  }
 }
 
 export async function runManualScan(
@@ -209,7 +230,8 @@ export async function runManualScan(
   try {
     tab = await dependencies.getActiveTab()
   } catch (error) {
-    return makeResult(unsupportedWebsitePolicy, now, {
+    const policy = evaluateWebsitePolicy({ url: '', stage: 'eligibility' })
+    return makeResult(policy, now, {
       scanStatus: 'failed',
       message: error instanceof Error
         ? `Unable to access the active tab: ${error.message}`
@@ -217,242 +239,305 @@ export async function runManualScan(
     })
   }
 
-  if (!tab) {
-    return makeResult(unsupportedWebsitePolicy, now, {
+  if (!tab?.url) {
+    const policy = evaluateWebsitePolicy({ url: '', stage: 'eligibility' })
+    return makeResult(policy, now, {
       scanStatus: 'failed',
-      message: 'No active browser tab is available to scan.',
+      message: tab
+        ? 'The active tab has no readable URL. No page content was read.'
+        : 'No active browser tab is available to scan.',
     })
   }
 
-  if (!tab.url) {
-    return makeResult(unsupportedWebsitePolicy, now, {
-      pageTitle: tab.title ?? null,
-      scanStatus: 'failed',
-      message: 'The active tab has no readable URL. No page content was read.',
-    })
-  }
-
-  const tabAddress = parseHttpPageUrl(tab.url)
+  const initialPolicy = evaluateWebsitePolicy({
+    url: tab.url,
+    stage: 'eligibility',
+  })
+  const tabAddress = parsePageAddress(tab.url)
   if (!tabAddress) {
-    return makeResult(unsupportedWebsitePolicy, now, {
-      pageTitle: tab.title ?? null,
-      scanStatus: 'unsupported',
-      message: 'A regular HTTP or HTTPS page is required. No page content was read.',
+    return makeResult(initialPolicy, now, {
+      scanStatus: 'blocked',
+      message: initialPolicy.reason,
+    })
+  }
+
+  if (initialPolicy.status !== 'limited' || !tabAddress.origin) {
+    return makeResult(initialPolicy, now, {
+      scanStatus: policyStatusToScanStatus(initialPolicy.status),
+      sourceUrl: tabAddress.sourceUrl,
+      domain: tabAddress.domain,
+      message: initialPolicy.reason,
     })
   }
 
   if (tab.id === undefined || tab.id < 0) {
-    return makeResult(unsupportedWebsitePolicy, now, {
-      pageTitle: tab.title?.trim() || null,
+    return makeResult(initialPolicy, now, {
+      scanStatus: 'failed',
       sourceUrl: tabAddress.sourceUrl,
       domain: tabAddress.domain,
-      scanStatus: 'failed',
       message: 'Chrome did not provide a valid active-tab ID.',
     })
   }
 
-  const domain = tabAddress.domain
-  const sourceUrl = tabAddress.sourceUrl
-  const policy = getWebsitePolicy(domain)
+  const eligibilityContext = buildAdapterContext({
+    pageTitle: null,
+    sourceUrl: tabAddress.sourceUrl,
+    domain: tabAddress.domain,
+    origin: tabAddress.origin,
+    pageType: 'general-page',
+    requestedCapabilities: ['page-eligibility'],
+  })
+  const eligibilityAdapter = registry.select(
+    initialPolicy,
+    eligibilityContext,
+  )
 
-  if (policy.supportStatus !== 'Supported') {
-    return makeResult(policy, now, {
-      pageTitle: tab.title?.trim() || null,
-      sourceUrl,
-      domain,
-      scanStatus: statusForPolicy(policy.supportStatus),
-      message: blockedMessage(policy),
-    })
-  }
-
-  if (!policy.allowedCapabilities.includes('page-metadata')) {
-    return makeResult(policy, now, {
-      pageTitle: tab.title?.trim() || null,
-      sourceUrl,
-      domain,
-      scanStatus: 'unsupported',
-      message: 'This policy does not allow page metadata access. No page content was read.',
-    })
-  }
-
-  let pageMetadata: unknown
-  try {
-    pageMetadata = await dependencies.readPageMetadata(tab.id, domain)
-  } catch (error) {
-    return mapReadFailure(error, policy, now, {
-      pageTitle: tab.title?.trim() || null,
-      sourceUrl,
-      domain,
-    })
-  }
-
-  if (!isReadPageMetadataResult(pageMetadata)) {
-    return makeResult(policy, now, {
-      pageTitle: tab.title?.trim() || null,
-      sourceUrl,
-      domain,
-      scanStatus: 'failed',
-      message: 'Chrome returned invalid page metadata. No fields were extracted.',
-    })
-  }
-
-  const capturedAddress = parseHttpPageUrl(pageMetadata.sourceUrl)
-  const capturedDomain = normalizeHostname(pageMetadata.domain)
-  if (!capturedAddress || capturedAddress.domain !== capturedDomain) {
-    return makeResult(policy, now, {
-      pageTitle: tab.title?.trim() || null,
-      sourceUrl,
-      domain,
-      scanStatus: 'failed',
-      message: 'Page metadata did not contain a valid matching source URL. No fields were extracted.',
-    })
-  }
-
-  if (!pageMetadata.expectedHostMatches || capturedDomain !== domain) {
-    const actualPolicy = getWebsitePolicy(capturedDomain)
-    const actualStatus = actualPolicy.supportStatus === 'Supported'
-      ? 'failed'
-      : statusForPolicy(actualPolicy.supportStatus)
-    return makeResult(actualPolicy, now, {
-      pageTitle: null,
-      sourceUrl: capturedAddress.sourceUrl,
-      domain: capturedDomain,
-      scanStatus: actualStatus,
-      message: actualPolicy.supportStatus === 'Supported'
-        ? 'The active tab changed during the scan. No fields were extracted; try again.'
-        : blockedMessage(actualPolicy),
-    })
-  }
-
-  const pageType = isPageType(pageMetadata.pageTypeMarker)
-    ? pageMetadata.pageTypeMarker
-    : null
-  const context = {
-    pageTitle: pageMetadata.pageTitle,
-    sourceUrl: capturedAddress.sourceUrl,
-    domain,
-    pageType,
-  }
-
-  if (!pageType) {
-    return makeResult(policy, now, {
-      ...context,
-      scanStatus: 'unsupported',
-      message: 'The approved test page has no recognized page-type marker. No fields were extracted.',
-    })
-  }
-
-  const adapter = registry.select(policy, { ...context, pageType })
-  if (!adapter) {
-    return makeResult(policy, now, {
-      ...context,
-      pageType,
-      scanStatus: 'unsupported',
-      message: blockedMessage(policy),
-    })
-  }
-
-  try {
-    let contacts = unavailableContactExtraction(
-      'not-authorized',
-      'Contact extraction is disabled until a test domain is explicitly approved for that capability.',
+  if (!eligibilityAdapter) {
+    const policy = decisionWithoutAdapter(
+      initialPolicy,
+      'No reviewed adapter supports the eligibility capability for this origin.',
     )
-    if (policy.allowedCapabilities.includes('public-business-contacts')
-      && adapter.capabilities.includes('public-business-contacts')) {
-      if (!dependencies.readVisibleContactPage) {
-        return makeResult(policy, now, {
-          ...context,
-          pageType,
-          scanStatus: 'failed',
-          adapter,
-          message: 'The approved contact reader is unavailable. No contact data was accessed.',
-        })
-      }
-
-      let contactSnapshot: unknown
-      try {
-        contactSnapshot = await dependencies.readVisibleContactPage(tab.id, domain, pageType)
-      } catch (error) {
-        return makeResult(policy, now, {
-          ...context,
-          pageType,
-          scanStatus: error instanceof ScannerAccessError ? 'permission-required' : 'failed',
-          adapter,
-          message: error instanceof Error
-            ? error.message
-            : 'Visible contact information could not be read.',
-        })
-      }
-
-      if (!isContactPageSnapshot(contactSnapshot)) {
-        return makeResult(policy, now, {
-          ...context,
-          pageType,
-          scanStatus: 'failed',
-          adapter,
-          message: 'The contact reader returned invalid page data. No contacts were extracted.',
-        })
-      }
-
-      const contactAddress = parseHttpPageUrl(contactSnapshot.sourceUrl)
-      if (!contactSnapshot.expectedHostMatches
-        || normalizeHostname(contactSnapshot.domain) !== domain
-        || contactAddress?.domain !== domain
-        || !samePageLocation(contactSnapshot.sourceUrl, pageMetadata.sourceUrl)
-        || contactSnapshot.pageType !== pageType) {
-        return makeResult(policy, now, {
-          ...context,
-          pageType,
-          scanStatus: 'failed',
-          adapter,
-          message: 'Contact page provenance did not match the approved page. No contacts were extracted.',
-        })
-      }
-
-      contacts = extractContactsFromPage(contactSnapshot, pageType, now)
-      if (contacts.status === 'invalid-source') {
-        return makeResult(policy, now, {
-          ...context,
-          pageType,
-          scanStatus: 'failed',
-          adapter,
-          contacts,
-          message: contacts.unavailableReason ?? 'Contact page URL validation failed.',
-        })
-      }
-    }
-
-    const output = await runAdapter(adapter, { ...context, pageType })
     return makeResult(policy, now, {
-      ...context,
-      pageType,
+      scanStatus: 'review-required',
+      sourceUrl: tabAddress.sourceUrl,
+      domain: tabAddress.domain,
+      message: policy.reason,
+    })
+  }
+
+  let eligibility: unknown
+  try {
+    eligibility = await dependencies.readPageEligibility(
+      tab.id,
+      tabAddress.origin,
+    )
+  } catch (error) {
+    return makeResult(initialPolicy, now, {
+      scanStatus:
+        error instanceof ScannerAccessError ? 'permission-required' : 'failed',
+      sourceUrl: tabAddress.sourceUrl,
+      domain: tabAddress.domain,
+      adapter: eligibilityAdapter,
+      message: error instanceof Error
+        ? error.message
+        : 'Page eligibility could not be checked. No page information was read.',
+    })
+  }
+
+  if (!isPageEligibilityResult(eligibility)) {
+    return makeResult(initialPolicy, now, {
+      scanStatus: 'failed',
+      sourceUrl: tabAddress.sourceUrl,
+      domain: tabAddress.domain,
+      adapter: eligibilityAdapter,
+      message: 'Chrome returned invalid page eligibility data.',
+    })
+  }
+
+  const eligibilityAddress = parsePageAddress(eligibility.sourceUrl)
+  if (
+    !eligibilityAddress ||
+    !eligibility.expectedOriginMatches ||
+    eligibilityAddress.origin !== tabAddress.origin ||
+    eligibilityAddress.domain !== tabAddress.domain ||
+    !samePageLocation(tab.url, eligibility.sourceUrl)
+  ) {
+    const policy = evaluateWebsitePolicy({
+      url: eligibility.sourceUrl,
+      stage: 'observation',
+      pageContext: 'origin-mismatch',
+    })
+    return makeResult(policy, now, {
+      scanStatus: 'blocked',
+      sourceUrl: eligibilityAddress?.sourceUrl ?? null,
+      domain: eligibilityAddress?.domain ?? null,
+      adapter: eligibilityAdapter,
+      message: 'The active page origin or location changed during eligibility checking.',
+    })
+  }
+
+  const observationPolicy = evaluateWebsitePolicy({
+    url: eligibility.sourceUrl,
+    stage: 'observation',
+    pageContext: eligibility.pageContext,
+    pageTypeMarker: eligibility.pageTypeMarker,
+  })
+  if (observationPolicy.status !== 'limited') {
+    return makeResult(observationPolicy, now, {
+      scanStatus: policyStatusToScanStatus(observationPolicy.status),
+      sourceUrl: eligibilityAddress.sourceUrl,
+      domain: eligibilityAddress.domain,
+      pageType: isPageType(eligibility.pageTypeMarker)
+        ? eligibility.pageTypeMarker
+        : null,
+      adapter: eligibilityAdapter,
+      pageTypeSource: eligibility.pageTypeMarker ? 'page-marker' : null,
+      message: eligibility.reason ?? observationPolicy.reason,
+    })
+  }
+
+  const observationContext = buildAdapterContext({
+    pageTitle: null,
+    sourceUrl: eligibilityAddress.sourceUrl,
+    domain: eligibilityAddress.domain,
+    origin: eligibilityAddress.origin,
+    pageType: 'general-page',
+    requestedCapabilities: observationPolicy.capabilities,
+  })
+  const observationAdapter = registry.select(
+    observationPolicy,
+    observationContext,
+  )
+  if (!observationAdapter) {
+    const policy = decisionWithoutAdapter(
+      observationPolicy,
+      'No reviewed adapter supports the approved page-observation capabilities.',
+    )
+    return makeResult(policy, now, {
+      scanStatus: 'review-required',
+      sourceUrl: eligibilityAddress.sourceUrl,
+      domain: eligibilityAddress.domain,
+      pageType: 'general-page',
+      adapter: eligibilityAdapter,
+      message: policy.reason,
+    })
+  }
+
+  let pageInformation: unknown
+  try {
+    pageInformation = await dependencies.readVisiblePageInformation(
+      tab.id,
+      eligibilityAddress.origin,
+      eligibility.sourceUrl,
+    )
+  } catch (error) {
+    return makeResult(observationPolicy, now, {
+      scanStatus:
+        error instanceof ScannerAccessError ? 'permission-required' : 'failed',
+      sourceUrl: eligibilityAddress.sourceUrl,
+      domain: eligibilityAddress.domain,
+      pageType: 'general-page',
+      adapter: observationAdapter,
+      message: error instanceof Error
+        ? error.message
+        : 'Visible page information could not be read.',
+    })
+  }
+
+  if (!isVisiblePageInformation(pageInformation)) {
+    return makeResult(observationPolicy, now, {
+      scanStatus: 'failed',
+      sourceUrl: eligibilityAddress.sourceUrl,
+      domain: eligibilityAddress.domain,
+      pageType: 'general-page',
+      adapter: observationAdapter,
+      message: 'Chrome returned invalid visible page information.',
+    })
+  }
+
+  const informationAddress = parsePageAddress(pageInformation.sourceUrl)
+  if (
+    !informationAddress ||
+    !pageInformation.expectedOriginMatches ||
+    informationAddress.origin !== eligibilityAddress.origin ||
+    informationAddress.domain !== eligibilityAddress.domain ||
+    !samePageLocation(eligibility.sourceUrl, pageInformation.sourceUrl)
+  ) {
+    const policy = evaluateWebsitePolicy({
+      url: pageInformation.sourceUrl,
+      stage: 'observation',
+      pageContext: 'origin-mismatch',
+    })
+    return makeResult(policy, now, {
+      scanStatus: 'blocked',
+      sourceUrl: informationAddress?.sourceUrl ?? null,
+      domain: informationAddress?.domain ?? null,
+      adapter: observationAdapter,
+      message: 'Page provenance changed before visible information was returned.',
+    })
+  }
+
+  if (pageInformation.pageContext !== 'public-candidate') {
+    const policy = evaluateWebsitePolicy({
+      url: pageInformation.sourceUrl,
+      stage: 'observation',
+      pageContext: pageInformation.pageContext,
+      pageTypeMarker: pageInformation.pageTypeMarker,
+    })
+    return makeResult(policy, now, {
+      scanStatus: policyStatusToScanStatus(policy.status),
+      sourceUrl: informationAddress.sourceUrl,
+      domain: informationAddress.domain,
+      adapter: observationAdapter,
+      message: pageInformation.reason ?? policy.reason,
+    })
+  }
+
+  const finalPolicy = evaluateWebsitePolicy({
+    url: pageInformation.sourceUrl,
+    stage: 'observation',
+    pageContext: pageInformation.pageContext,
+    pageTypeMarker: pageInformation.pageTypeMarker,
+  })
+  if (finalPolicy.status !== 'limited') {
+    return makeResult(finalPolicy, now, {
+      scanStatus: policyStatusToScanStatus(finalPolicy.status),
+      sourceUrl: informationAddress.sourceUrl,
+      domain: informationAddress.domain,
+      adapter: observationAdapter,
+      message: finalPolicy.reason,
+    })
+  }
+
+  const finalContext = buildAdapterContext({
+    pageTitle: pageInformation.pageTitle,
+    sourceUrl: informationAddress.sourceUrl,
+    domain: informationAddress.domain,
+    origin: informationAddress.origin,
+    pageType: 'general-page',
+    requestedCapabilities: finalPolicy.capabilities,
+    observation: pageInformation,
+  })
+
+  try {
+    const output = await runAdapter(
+      observationAdapter,
+      finalContext,
+      finalPolicy,
+    )
+    return makeResult(finalPolicy, now, {
       scanStatus: 'completed',
-      adapter,
+      pageTitle: pageInformation.pageTitle,
+      sourceUrl: informationAddress.sourceUrl,
+      domain: informationAddress.domain,
+      pageType: 'general-page',
+      adapter: observationAdapter,
       extractedFields: output.extractedFields,
-      contacts,
-      pageTypeSource: 'approved-test-meta',
-      message: contacts.status === 'extracted'
-        ? 'Manual scan completed with publicly visible contact fields.'
-        : contacts.status === 'no-contact-data'
-          ? 'Manual scan completed; no supported contact details were visible.'
-          : 'Metadata-only test scan completed. Contact extraction is not approved for this page.',
+      supportedCapabilities: finalPolicy.capabilities,
+      pageTypeSource: pageInformation.pageTypeMarker
+        ? 'page-marker'
+        : 'generic-fallback',
+      message:
+        'Limited generic scan completed. Only page metadata and visible headings were observed; no contacts were extracted.',
     })
   } catch (error) {
-    return makeResult(policy, now, {
-      ...context,
-      pageType,
+    return makeResult(finalPolicy, now, {
       scanStatus: 'failed',
-      adapter,
+      sourceUrl: informationAddress.sourceUrl,
+      domain: informationAddress.domain,
+      pageType: 'general-page',
+      adapter: observationAdapter,
       message: error instanceof Error
-        ? `The approved test adapter failed: ${error.message}`
-        : 'The approved test adapter failed.',
+        ? `The generic website adapter failed: ${error.message}`
+        : 'The generic website adapter failed.',
     })
   }
 }
 
 export async function scanActiveTab(): Promise<ScanResult> {
   if (typeof chrome === 'undefined' || !chrome.tabs || !chrome.scripting) {
-    return makeResult(unsupportedWebsitePolicy, new Date().toISOString(), {
+    const policy = evaluateWebsitePolicy({ url: '', stage: 'eligibility' })
+    return makeResult(policy, new Date().toISOString(), {
       scanStatus: 'failed',
       message: 'Manual scanning is available only from the Chrome extension popup.',
     })
@@ -461,25 +546,29 @@ export async function scanActiveTab(): Promise<ScanResult> {
   try {
     return await runManualScan({
       async getActiveTab() {
-        const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true })
+        const [tab] = await chrome.tabs.query({
+          active: true,
+          lastFocusedWindow: true,
+        })
         if (!tab) {
           return null
         }
         return {
           ...(tab.id === undefined ? {} : { id: tab.id }),
           ...(tab.url === undefined ? {} : { url: tab.url }),
-          ...(tab.title === undefined ? {} : { title: tab.title }),
         }
       },
-      async readPageMetadata(tabId, expectedHostname) {
+      async readPageEligibility(tabId, expectedOrigin) {
         try {
           const [injection] = await chrome.scripting.executeScript({
             target: { tabId },
-            func: readPageMetadata,
-            args: [expectedHostname],
+            func: readPageEligibility,
+            args: [expectedOrigin],
           })
           if (!injection?.result) {
-            throw new ScannerAccessError('Chrome returned no page metadata. No page content was saved.')
+            throw new ScannerAccessError(
+              'Chrome returned no page eligibility result.',
+            )
           }
           return injection.result
         } catch (error) {
@@ -487,19 +576,25 @@ export async function scanActiveTab(): Promise<ScanResult> {
             throw error
           }
           throw new ScannerAccessError(
-            'Chrome denied page access or the tab is protected. No page content was read.',
+            'Chrome denied the limited eligibility check or the tab is protected.',
           )
         }
       },
-      async readVisibleContactPage(tabId, expectedHostname, pageType) {
+      async readVisiblePageInformation(
+        tabId,
+        expectedOrigin,
+        expectedSourceUrl,
+      ) {
         try {
           const [injection] = await chrome.scripting.executeScript({
             target: { tabId },
-            func: readVisibleContactPage,
-            args: [expectedHostname, pageType],
+            func: readVisiblePageInformation,
+            args: [expectedOrigin, expectedSourceUrl],
           })
           if (!injection?.result) {
-            throw new ScannerAccessError('Chrome returned no visible contact data.')
+            throw new ScannerAccessError(
+              'Chrome returned no visible page information.',
+            )
           }
           return injection.result
         } catch (error) {
@@ -507,14 +602,15 @@ export async function scanActiveTab(): Promise<ScanResult> {
             throw error
           }
           throw new ScannerAccessError(
-            'Chrome denied access to visible contact data. No contact information was read.',
+            'Chrome denied access to visible page information.',
           )
         }
       },
       now: () => new Date().toISOString(),
     })
   } catch (error) {
-    return makeResult(unsupportedWebsitePolicy, new Date().toISOString(), {
+    const policy = evaluateWebsitePolicy({ url: '', stage: 'eligibility' })
+    return makeResult(policy, new Date().toISOString(), {
       scanStatus: 'failed',
       message: error instanceof Error
         ? `The manual scan could not be completed: ${error.message}`

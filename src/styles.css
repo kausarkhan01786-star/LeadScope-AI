@@ -299,6 +299,14 @@ button:disabled {
   white-space: nowrap;
 }
 
+.current-page-url {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 9px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .connection-dot {
   width: 7px;
   height: 7px;
@@ -406,11 +414,17 @@ button:disabled {
   background: var(--green-soft);
 }
 
-.scan-status[data-status='restricted'] .scan-status-dot,
-.scan-status[data-status='unsupported'] .scan-status-dot,
-.scan-status[data-status='requires-authorization'] .scan-status-dot {
+.scan-status[data-status='blocked'] .scan-status-dot,
+.scan-status[data-status='review-required'] .scan-status-dot,
+.scan-status[data-status='failed'] .scan-status-dot,
+.scan-status[data-status='permission-required'] .scan-status-dot {
   border-color: var(--red);
   background: color-mix(in srgb, var(--red) 18%, var(--surface));
+}
+
+.scan-status[data-status='scanning'] .scan-status-dot {
+  border-color: var(--primary);
+  background: var(--primary-soft);
 }
 
 .scan-result-panel {
@@ -425,9 +439,8 @@ button:disabled {
   border-color: color-mix(in srgb, var(--green) 32%, var(--border));
 }
 
-.scan-result-restricted,
-.scan-result-unsupported,
-.scan-result-requires-authorization,
+.scan-result-blocked,
+.scan-result-review-required,
 .scan-result-permission-required,
 .scan-result-failed {
   border-color: color-mix(in srgb, var(--amber) 38%, var(--border));
@@ -471,6 +484,61 @@ button:disabled {
   overflow-wrap: anywhere;
   margin: 0;
   color: var(--muted-strong);
+}
+
+.scan-policy-reason,
+.scan-capabilities,
+.scan-observed-fields {
+  padding-top: 8px;
+  margin: 8px 0 0;
+  border-top: 1px solid var(--border);
+  color: var(--muted-strong);
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+.scan-capabilities > strong,
+.scan-observed-fields > strong {
+  color: var(--text-strong);
+  font-weight: 650;
+}
+
+.scan-capabilities ul,
+.scan-observed-fields ul {
+  display: grid;
+  gap: 5px;
+  padding: 0;
+  margin: 5px 0 0;
+  list-style: none;
+}
+
+.scan-observed-fields li {
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.scan-observed-fields li span {
+  color: var(--text-strong);
+  font-weight: 650;
+}
+
+.scan-observed-fields li p {
+  margin: 3px 0;
+  overflow-wrap: anywhere;
+}
+
+.scan-observed-fields li small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.scan-data-boundary {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 8px;
+  line-height: 1.45;
 }
 
 .contact-panel {

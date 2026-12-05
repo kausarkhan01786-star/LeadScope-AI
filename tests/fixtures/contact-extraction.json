@@ -2,7 +2,7 @@
   "pageTitle": "Sample Studio | Contact",
   "sourceUrl": "https://demo.leadscope.test/contact",
   "domain": "demo.leadscope.test",
-  "expectedHostMatches": true,
+  "expectedOriginMatches": true,
   "pageType": "contact-page",
   "visibleText": "Sample Studio. Business contact details. Email hello@sample.leadscope.test or write to hello@sample.leadscope.test. Phone: +1 (555) 010-0100. Office hours: Monday to Friday.",
   "headings": [

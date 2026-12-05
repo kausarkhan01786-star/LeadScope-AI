@@ -2,20 +2,20 @@ import type { ContactPageSnapshot } from '../contacts/types'
 import type { PageType } from '../scanner/types'
 
 export function readVisibleContactPage(
-  expectedHostname: string,
+  expectedOrigin: string,
   pageType: PageType,
   page: Document = document,
 ): ContactPageSnapshot {
   const domain = location.hostname.toLowerCase().replace(/\.$/, '')
   const sourceUrl = location.href
-  const expectedHostMatches = domain === expectedHostname.toLowerCase().replace(/\.$/, '')
+  const expectedOriginMatches = location.origin === expectedOrigin
 
-  if (!expectedHostMatches || !page.body) {
+  if (!expectedOriginMatches || !page.body) {
     return {
       pageTitle: null,
       sourceUrl,
       domain,
-      expectedHostMatches: false,
+      expectedOriginMatches: false,
       pageType,
       visibleText: '',
       headings: [],
@@ -85,7 +85,7 @@ export function readVisibleContactPage(
     pageTitle: page.title.trim() || null,
     sourceUrl,
     domain,
-    expectedHostMatches: true,
+    expectedOriginMatches: true,
     pageType,
     visibleText: textParts.join(' ').replace(/\s+/g, ' ').trim(),
     headings,

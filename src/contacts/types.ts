@@ -57,7 +57,7 @@ export interface ContactPageSnapshot {
   pageTitle: string | null
   sourceUrl: string
   domain: string
-  expectedHostMatches: boolean
+  expectedOriginMatches: boolean
   pageType: PageType
   visibleText: string
   headings: readonly {

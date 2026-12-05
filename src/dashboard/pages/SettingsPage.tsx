@@ -73,7 +73,8 @@ export function SettingsPage({ theme, onThemeChange }: SettingsPageProps) {
         </div>
         <div className="privacy-list">
           <div><span className="privacy-dot" /><span><strong>Local-first by design</strong><small>No account or cloud service is connected.</small></span></div>
-          <div><span className="privacy-dot" /><span><strong>No live collection in this phase</strong><small>This preview does not scan pages or collect contacts.</small></span></div>
+          <div><span className="privacy-dot" /><span><strong>Manual page observation</strong><small>User-triggered scans read limited metadata and visible headings only.</small></span></div>
+          <div><span className="privacy-dot" /><span><strong>No live contact extraction</strong><small>Contact and marketplace extraction remain disabled.</small></span></div>
           <div><span className="privacy-dot" /><span><strong>Demo records only</strong><small>Displayed profiles are fictional interface examples.</small></span></div>
         </div>
       </section>
@@ -104,7 +105,7 @@ export function SettingsPage({ theme, onThemeChange }: SettingsPageProps) {
             <p>AI-Powered Client Intelligence</p>
           </div>
         </div>
-        <div className="about-meta"><span>Version</span><strong>0.1.0 · UI preview</strong></div>
+        <div className="about-meta"><span>Version</span><strong>0.1.0 · Phase 3A preview</strong></div>
       </section>
     </div>
   )

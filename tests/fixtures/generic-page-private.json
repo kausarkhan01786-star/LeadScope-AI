@@ -1,0 +1,13 @@
+{
+  "sourceUrl": "https://alpha.example.test/private",
+  "pageTitle": "Private account page - must not be returned",
+  "pageDescription": "Private metadata - must not be returned.",
+  "headings": [
+    "Private account details - must not be returned"
+  ],
+  "visibleLinks": [
+    "Sign out"
+  ],
+  "passwordField": true,
+  "pageTypeMarker": null
+}

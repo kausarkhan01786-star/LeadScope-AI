@@ -2,97 +2,99 @@
 
 **AI-Powered Client Intelligence**
 
-LeadScope AI is a personal-use, local-first Chrome Extension project focused
-on marketplace-first lead intelligence. The current milestone provides the
-Manifest V3 UI, a policy-gated scanner foundation, and a fixture-tested
-contact extraction module. The reserved test domain remains metadata-only;
-live contact extraction is disabled because no owner-controlled real test
-domain has been approved. No marketplace extraction, intelligence analysis,
-or lead persistence is implemented.
+LeadScope AI is a local-first **Universal Website & Marketplace Lead
+Intelligence** Chrome Extension. Phase 3A replaces the former single-Vercel
+test-site restriction with an extensible, capability-based scanner foundation.
+It supports only user-triggered, read-only observation of limited information
+on eligible HTTPS pages; this does not make every website or page supported or
+authorized.
 
-The popup shows the active website's hostname and page title when Chrome makes
-them available. Its manual scan action checks the domain policy before reading
-page title and a test-only page-type marker. It does not read contacts on any
-live website: contact extraction is tested only against local fixtures until
-an owner-controlled test domain and capability are approved. The dashboard
-supports navigation, demo lead search and filters, in-session saved state, and
-a session-only appearance preference.
+The current generic adapter can report a page title, public metadata
+description, and visible headings. It does not collect
+contacts, marketplace listings, or account data. Fiverr, Upwork,
+Freelancer.com, 99designs, and PeoplePerHour remain review-required with no
+page reader injected. Authentication/private-route signals, unsupported page
+types, HTTP pages, malformed URLs, and protected browser pages fail safely.
+No crawling, link following, network requests, or external data transfer is
+performed.
 
-## Requirements
+The contact extractor remains an isolated, fixture-tested module; it is not
+connected to the generic live scanner. Dashboard leads and scores are
+fictional interface-preview data and are not scan results.
 
-- Node.js 20.19+ or 22.12+ (required by the installed Vite release)
+## Requirements and setup
+
+- Node.js 20.19+ or 22.12+
 - npm
 - Google Chrome
-
-## Setup
 
 ```sh
 npm install
 npm run dev
 ```
 
-The development command starts Vite with CRXJS. For static validation and a
-production extension bundle, run:
-
-```sh
-npm run typecheck
-npm run build
-```
-
-The production build is written to `dist/`.
-
-## Load the production extension in Chrome
-
-1. Run `npm run build`.
-2. Open `chrome://extensions` in Chrome.
-3. Enable **Developer mode**.
-4. Choose **Load unpacked** and select this project's `dist` folder.
-5. Pin **LeadScope AI** from the Extensions menu to access its popup.
-
-The manifest requests only `activeTab`, `scripting`, and `storage`; it does not
-request broad host permissions. The extension has no content-script URL
-matches, so no script runs on websites at install time.
-
-All demo data is isolated in `src/shared/demo-data.ts` and remains in memory.
-No demo profile represents a verified person, company, or contact.
-
-The policy registry blocks unknown domains, restricts the reserved restricted
-test host, and marks Fiverr, Upwork, Freelancer.com, and 99designs as requiring
-authorization review. These marketplace statuses are internal safety gates,
-not claims about the platforms' current terms or login requirements.
-
-The reusable extractor processes only visible text, visible headings, and
-visible public anchors supplied by an approved-page reader. Contact fields
-include their source page, extraction method, visibility, confidence,
-timestamp, and a conservative `business` / `individual` / `unknown`
-classification. It never reads hidden form values, script contents, embedded
-JSON, storage, cookies, or network responses.
-
-## Enabling an owner-controlled test domain
-
-No real test domain is approved in this checkout, so live contact extraction
-must remain disabled. After the owner confirms control of a test domain and
-authorizes its use:
-
-1. Review the applicable site policy and access method for the specific page
-   types and contact capabilities.
-2. Add the exact hostname and only the approved page types/capabilities to
-   `src/scanner/website-policy-registry.ts`.
-3. Add an adapter whose declared host, page types, and capabilities match that
-   policy. Keep `public-business-contacts` out of every other policy.
-4. Add sanitized local fixtures for visible, missing, malformed, hidden, and
-   unsupported cases. Re-run `npm test`, `npm run typecheck`, and `npm run build`.
-5. Keep `activeTab`-based manual access; do not add broad host permissions or
-   bypass a site's controls.
-
-This does not approve any freelance marketplace or imply universal site
-compatibility.
-
-Run the local scanner and contact extraction fixture tests with:
+## Verification
 
 ```sh
 npm test
+npm run typecheck
+npm run build
+npm run test:manifest
 ```
 
-See [PROJECT_ARCHITECTURE.md](./PROJECT_ARCHITECTURE.md) for module boundaries
-and [DEVELOPMENT_ROADMAP.md](./DEVELOPMENT_ROADMAP.md) for future milestones.
+The production extension is written to `dist/`. `test:manifest` checks the
+generated Manifest V3 permissions after a build.
+
+## Load the extension in Chrome
+
+1. Run `npm run build`.
+2. Open `chrome://extensions`.
+3. Enable **Developer mode**.
+4. Choose **Load unpacked** and select this project's `dist` folder.
+5. Pin LeadScope AI from Chrome's Extensions menu.
+6. Open an HTTPS page that you are permitted to inspect and manually select
+   **Scan Current Page** in the popup.
+
+The manifest retains only `activeTab`, `scripting`, and `storage`. It declares
+no broad `host_permissions`, `optional_host_permissions`, or website
+content-script matches. The scanner checks policy before injecting its
+eligibility reader, then checks page context and origin again before reading
+page metadata or visible headings.
+
+## Policy and supported scope
+
+- Generic policy is evaluated for the user's current HTTPS origin; there is
+  no wildcard host allowlist or global host permission.
+- A first-stage policy permits only an eligibility probe. If the context
+  passes, the generic adapter is limited to page metadata and visible
+  headings.
+- HTTP pages, account/authentication-like routes, visible password forms,
+  visible sign-out/account controls, and non-generic page-type markers are
+  blocked or require review before broader page information is read.
+- A lack of detected authentication signals is only a public-looking
+  candidate, not proof that a page is public or that automated observation is
+  permitted. Do not scan pages unless you are authorized and the site's rules
+  permit it.
+- Known marketplace hosts (Fiverr, Upwork, Freelancer.com, 99designs, and
+  PeoplePerHour) are review-required. No marketplace adapter or extraction is
+  enabled.
+- The previous `v0-compute-11.vercel.app` live-contact test approval is no
+  longer a production policy. Vercel pages are treated like other generic
+  HTTPS origins; the Phase 3A adapter does not extract contacts.
+
+To add a site-specific adapter, first review the site's access requirements
+and the exact page/capability. Add a narrow policy rule and adapter with
+explicit page types and capabilities, sanitized fixtures, provenance tests,
+and documented restrictions. Do not infer approval from a domain pattern or
+from data being visible.
+
+## Project status
+
+Implemented: MV3 foundation, manual active-tab scanning, staged policy checks,
+generic page metadata/heading observation, and isolated fixture-based contact
+extraction tests.
+
+Not implemented: marketplace extraction, live contact extraction, lead
+classification/scoring, AI, IndexedDB persistence, CSV export, crawling, or
+cloud services. See [PROJECT_ARCHITECTURE.md](./PROJECT_ARCHITECTURE.md) and
+[DEVELOPMENT_ROADMAP.md](./DEVELOPMENT_ROADMAP.md).

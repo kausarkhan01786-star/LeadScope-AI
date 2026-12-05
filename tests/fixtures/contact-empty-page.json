@@ -2,7 +2,7 @@
   "pageTitle": "Contact",
   "sourceUrl": "https://demo.leadscope.test/contact-empty",
   "domain": "demo.leadscope.test",
-  "expectedHostMatches": true,
+  "expectedOriginMatches": true,
   "pageType": "contact-page",
   "visibleText": "Contact details are not listed on this page.",
   "headings": [

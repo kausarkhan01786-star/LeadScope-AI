@@ -9,7 +9,6 @@ import {
   UsersRound,
 } from 'lucide-react'
 import { CurrentPageCard } from './components/CurrentPageCard'
-import { ContactExtractionPanel } from './components/ContactExtractionPanel'
 import { Brand, DemoBadge } from '../shared/components/Brand'
 import { MetricCard } from '../shared/components/MetricCard'
 import { demoLeads, isHighPotential, isNewThisWeek } from '../shared/demo-data'
@@ -19,19 +18,28 @@ import type { ScanResult } from '../scanner/types'
 function scanStatusLabel(result: ScanResult): string {
   switch (result.scanStatus) {
     case 'completed':
-      return result.contacts.status === 'extracted'
-        ? 'Completed · contacts extracted'
-        : 'Completed · metadata only'
-    case 'requires-authorization':
-      return 'Requires authorization'
-    case 'restricted':
-      return 'Restricted'
-    case 'unsupported':
-      return 'Unsupported'
+      return 'Scan completed · limited'
+    case 'review-required':
+      return 'Review required'
+    case 'blocked':
+      return 'Website not approved'
     case 'permission-required':
       return 'Permission required'
     case 'failed':
-      return 'Failed'
+      return 'Scan failed'
+  }
+}
+
+function capabilityLabel(capability: string): string {
+  switch (capability) {
+    case 'page-eligibility':
+      return 'Page eligibility check'
+    case 'page-metadata':
+      return 'Page metadata'
+    case 'visible-page-information':
+      return 'Visible headings'
+    default:
+      return capability
   }
 }
 
@@ -68,20 +76,26 @@ export function PopupApp() {
         {isScanning
           ? <LoaderCircle className="spin" size={17} aria-hidden="true" />
           : <ScanLine size={17} aria-hidden="true" />}
-        <span>{isScanning ? 'Checking page policy…' : 'Scan Current Page'}</span>
+          <span>{isScanning ? 'Scanning page…' : 'Scan Current Page'}</span>
         <span className="button-soon">MANUAL</span>
       </button>
-      <div className="scan-status" data-status={scanResult?.scanStatus ?? 'idle'}>
+      <div className="scan-status" data-status={isScanning
+        ? 'scanning'
+        : scanResult?.scanStatus ?? 'ready'}>
         <span className="scan-status-dot" aria-hidden="true" />
         <span>
-          <strong>Scan status</strong> · {scanResult ? scanStatusLabel(scanResult) : 'Not scanned'}
+          <strong>Scan status</strong> · {isScanning
+            ? 'Scanning'
+            : scanResult ? scanStatusLabel(scanResult) : 'Ready to scan'}
         </span>
         <span className="scan-status-label">
-          {scanResult ? scanResult.provenance.supportStatus : 'TEST DOMAINS ONLY'}
+          {scanResult
+            ? scanResult.policy.status.toUpperCase()
+            : 'GENERIC · LIMITED'}
         </span>
       </div>
       <p className="scan-disclaimer">
-        Manual and read-only. Contact extraction is fixture-tested only; no real website is approved.
+        Manual and read-only. Generic scans observe limited page metadata and visible headings only.
       </p>
       {scanResult && (
         <section
@@ -94,17 +108,48 @@ export function PopupApp() {
             <p>{scanResult.message}</p>
           </div>
           <dl className="scan-result-details">
-            <div><dt>Page</dt><dd>{scanResult.pageTitle ?? 'Unavailable'}</dd></div>
-            <div><dt>Source</dt><dd>{scanResult.sourceUrl ?? 'Unavailable'}</dd></div>
+            <div><dt>Page title</dt><dd>{scanResult.pageTitle ?? 'Unavailable'}</dd></div>
+            <div><dt>Current page URL</dt><dd>{scanResult.sourceUrl ?? 'Unavailable'}</dd></div>
             <div><dt>Domain</dt><dd>{scanResult.domain ?? 'Unavailable'}</dd></div>
             <div><dt>Page type</dt><dd>{scanResult.pageType ?? 'Not identified'}</dd></div>
-            <div><dt>Extracted fields</dt><dd>{scanResult.extractedFields.length}</dd></div>
+            <div><dt>Policy</dt><dd>{scanResult.policy.status}</dd></div>
             <div><dt>Adapter</dt><dd>{scanResult.provenance.adapterId ?? 'None'}</dd></div>
+            <div><dt>Scan time</dt><dd>{scanResult.provenance.scannedAt}</dd></div>
           </dl>
-          <ContactExtractionPanel
-            result={scanResult.contacts}
-            sourceUrl={scanResult.sourceUrl}
-          />
+          <p className="scan-policy-reason">{scanResult.policy.reason}</p>
+          <div className="scan-capabilities">
+            <strong>Supported capabilities</strong>
+            {scanResult.supportedCapabilities.length > 0
+              ? (
+                <ul>
+                  {scanResult.supportedCapabilities.map((capability) => (
+                    <li key={capability}>{capabilityLabel(capability)}</li>
+                  ))}
+                </ul>
+              )
+              : <p>None for this page.</p>}
+          </div>
+          <div className="scan-observed-fields">
+            <strong>Observed page information</strong>
+            {scanResult.extractedFields.length > 0
+              ? (
+                <ul>
+                  {scanResult.extractedFields.map((field, index) => (
+                    <li key={`${field.name}-${index}`}>
+                      <span>{field.name}</span>
+                      <p>{field.value}</p>
+                      <small>
+                        {field.visibility} · {field.extractionMethod} · {field.sourceUrl}
+                      </small>
+                    </li>
+                  ))}
+                </ul>
+              )
+              : <p>No visible page information was returned.</p>}
+          </div>
+          <p className="scan-data-boundary">
+            Contact discovery and marketplace extraction are not enabled in this phase.
+          </p>
         </section>
       )}
 
