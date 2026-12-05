@@ -1,0 +1,333 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { createServer } from 'vite'
+
+const server = await createServer({
+  appType: 'custom',
+  configFile: false,
+  logLevel: 'error',
+  server: { middlewareMode: true },
+})
+
+const originalLocation = Object.getOwnPropertyDescriptor(globalThis, 'location')
+
+function restoreLocation() {
+  if (originalLocation) {
+    Object.defineProperty(globalThis, 'location', originalLocation)
+  } else {
+    Reflect.deleteProperty(globalThis, 'location')
+  }
+}
+
+async function loadFixture(name) {
+  return JSON.parse(
+    await readFile(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'),
+  )
+}
+
+function element(tagName, text = '', attributes = {}, parentElement = null) {
+  const values = new Map(Object.entries(attributes))
+  return {
+    tagName: tagName.toUpperCase(),
+    innerText: text,
+    textContent: text,
+    href: values.get('href') ?? '',
+    content: values.get('content') ?? '',
+    parentElement,
+    hasAttribute(name) {
+      return values.has(name)
+    },
+    getAttribute(name) {
+      return values.get(name) ?? null
+    },
+    getClientRects() {
+      return values.has('hidden') ? [] : [{}]
+    },
+    querySelectorAll(selector) {
+      return this.properties?.filter((item) =>
+        selector === '[itemprop]'
+          ? item.hasAttribute('itemprop')
+          : item.hasAttribute('property')) ?? []
+    },
+  }
+}
+
+function createPage(fixture) {
+  const body = element('body')
+  const visibleText = element('p', fixture.visibleText, {}, body)
+  const hiddenText = element('span', 'private-hidden@invalid.example 555-010-0199', {
+    hidden: '',
+  }, body)
+  const headings = fixture.headings.map((heading) =>
+    element(heading.level === 1 ? 'h1' : 'h2', heading.text, {}, body))
+  const links = fixture.visibleLinks.map((link) =>
+    element('a', link.text, { href: link.href }, body))
+  links.push(element('a', 'Hidden email', {
+    href: 'mailto:private-hidden@invalid.example',
+    hidden: '',
+  }, body))
+  const meta = fixture.metadata.map((item) =>
+    element('meta', '', {
+      [item.attribute]: item.key,
+      content: item.content,
+    }, body))
+  const canonicalLinks = fixture.canonicalUrl
+    ? [element('link', '', {
+      rel: 'canonical',
+      href: fixture.canonicalUrl,
+    }, body)]
+    : []
+  const scripts = fixture.jsonLd.map((value) =>
+    element(
+      'script',
+      typeof value === 'string' ? value : JSON.stringify(value),
+      { type: 'application/ld+json' },
+      body,
+    ))
+  const makeStructuredRoots = (records, sourceType) => records.map((record) => {
+    const root = element('div', '', {
+      [sourceType === 'microdata' ? 'itemscope' : 'typeof']: '',
+      [sourceType === 'microdata' ? 'itemtype' : 'typeof']: record.type,
+    }, body)
+    root.properties = record.properties.map((property) =>
+      element('span', property.value, {
+        [sourceType === 'microdata' ? 'itemprop' : 'property']: property.name,
+      }, root))
+    return root
+  })
+  const microdataRoots = makeStructuredRoots(fixture.microdata, 'microdata')
+  const rdfaRoots = makeStructuredRoots(fixture.rdfa, 'rdfa')
+  const nodes = [visibleText, hiddenText]
+  const page = {
+    body,
+    title: fixture.pageTitle,
+    defaultView: {
+      getComputedStyle(item) {
+        return {
+          display: item.hasAttribute('hidden') ? 'none' : 'block',
+          visibility: 'visible',
+          opacity: '1',
+        }
+      },
+    },
+    querySelector(selector) {
+      return selector === 'meta[name="leadscope-page-type"]' ? null : null
+    },
+    querySelectorAll(selector) {
+      if (selector === 'input[type="password"]') {
+        return []
+      }
+      if (selector === 'a[href], button, [role="button"]' || selector === 'a[href]') {
+        return links
+      }
+      if (selector === 'meta[name], meta[property]') {
+        return meta
+      }
+      if (selector === 'link[rel~="canonical"][href]') {
+        return canonicalLinks
+      }
+      if (selector === 'script[type="application/ld+json"]') {
+        return scripts
+      }
+      if (selector === '[itemscope][itemtype]') {
+        return microdataRoots
+      }
+      if (selector === '[typeof]') {
+        return rdfaRoots
+      }
+      if (selector === 'h1, h2') {
+        return headings
+      }
+      return []
+    },
+    createTreeWalker() {
+      let index = 0
+      return {
+        nextNode() {
+          const current = nodes[index]
+          index += 1
+          return current ?? null
+        },
+      }
+    },
+  }
+  Object.defineProperty(globalThis, 'location', {
+    configurable: true,
+    value: new URL(fixture.sourceUrl),
+  })
+  return page
+}
+
+try {
+  const [readerModule, discoveryModule] = await Promise.all([
+    server.ssrLoadModule('/src/content/read-page-discovery-snapshot.ts'),
+    server.ssrLoadModule('/src/discovery/page-discovery.ts'),
+  ])
+  const { readPageDiscoverySnapshot } = readerModule
+  const { discoverPage } = discoveryModule
+  const fixtures = {
+    organization: await loadFixture('discovery-organization.json'),
+    localBusiness: await loadFixture('discovery-local-business.json'),
+    microdata: await loadFixture('discovery-microdata.json'),
+    rdfa: await loadFixture('discovery-rdfa.json'),
+    malformed: await loadFixture('discovery-malformed.json'),
+    empty: await loadFixture('discovery-empty.json'),
+  }
+  const discoveredAt = '2026-12-05T00:00:00.000Z'
+  const readFixture = (fixture) => {
+    const page = createPage(fixture)
+    return readPageDiscoverySnapshot(
+      new URL(fixture.sourceUrl).origin,
+      fixture.sourceUrl,
+      page,
+    )
+  }
+  const discoverFixture = (fixture) =>
+    discoverPage(readFixture(fixture), discoveredAt)
+
+  const checks = [
+    async function metadataSourcesAndConflictsArePreserved() {
+      const snapshot = readFixture(fixtures.organization)
+      const result = discoverPage(snapshot, discoveredAt)
+      const titleValues = result.metadata
+        .filter((field) => ['page-title', 'og-title', 'twitter-title'].includes(field.type))
+        .map((field) => field.value)
+
+      assert.deepEqual(titleValues, [
+        'Northwind Studio | About',
+        'Northwind Studio — Design',
+        'Northwind Studio official',
+      ])
+      assert.equal(result.metadata.some((field) => field.type === 'meta-description'), true)
+      assert.equal(result.metadata.some((field) => field.type === 'canonical-url'), true)
+      assert.equal(result.metadata.some((field) => field.type === 'og-site-name'), true)
+      assert.equal(result.metadata.some((field) => field.type === 'twitter-site'), true)
+      assert.equal(result.metadata.some((field) => field.type === 'application-name'), true)
+      assert.ok(result.metadata.every((field) => field.sourceUrl === 'https://northwind.example/about'))
+    },
+    async function organizationJsonLdYieldsBusinessContactEvidence() {
+      const result = discoverFixture(fixtures.organization)
+      assert.equal(result.status, 'discovered')
+      assert.equal(result.contacts.classification, 'business')
+      assert.equal(result.contacts.businessName.fields[0]?.value, 'Northwind Studio')
+      assert.equal(result.contacts.emails.fields.length, 1)
+      assert.equal(result.contacts.emails.fields[0]?.normalizedValue, 'hello@northwind.example')
+      assert.ok(result.contacts.emails.fields[0]?.evidence.length >= 2)
+      assert.equal(result.contacts.phones.fields[0]?.normalizedValue, '+15550100123')
+      assert.equal(result.contacts.socialLinks.fields.length, 1)
+      assert.equal(result.contacts.socialLinks.fields[0]?.socialPlatform, 'linkedin')
+      assert.equal(result.structuredBusinessFields.some((field) => field.type === 'address'), true)
+    },
+    async function localBusinessJsonLdAndContactPointAreSupported() {
+      const result = discoverFixture(fixtures.localBusiness)
+      assert.equal(result.contacts.businessName.fields[0]?.value, 'Harbor Cafe')
+      assert.equal(result.contacts.emails.fields.length, 2)
+      assert.equal(result.contacts.emails.fields.some((field) => field.value === 'sales@harbor-cafe.example'), true)
+      assert.equal(result.contacts.emails.fields.some((field) => field.value === 'team@harbor-cafe.example'), true)
+      assert.equal(result.contacts.phones.fields[0]?.normalizedValue, '+15550100456')
+      assert.equal(result.contacts.phones.fields.some((field) => field.normalizedValue === '+15550100999'), false)
+      assert.equal(result.contacts.websites.status, 'not-available')
+      assert.equal(result.structuredBusinessFields.some((field) => field.type === 'address'), true)
+    },
+    async function microdataBusinessPropertiesAreReadOnlyAndAttributed() {
+      const result = discoverFixture(fixtures.microdata)
+      assert.equal(result.contacts.businessName.fields[0]?.value, 'Brightline Services')
+      assert.equal(result.contacts.emails.fields[0]?.value, 'hello@brightline.example')
+      assert.equal(result.contacts.phones.fields[0]?.normalizedValue, '+15550100789')
+      assert.equal(result.contacts.socialLinks.fields[0]?.socialPlatform, 'facebook')
+      assert.equal(result.contacts.emails.fields[0]?.sourceType, 'microdata')
+      assert.equal(result.structuredBusinessFields.some((field) => field.type === 'address'), true)
+    },
+    async function rdfaBusinessPropertiesAreSupported() {
+      const result = discoverFixture(fixtures.rdfa)
+      assert.equal(result.contacts.businessName.fields[0]?.value, 'Cedar Consulting')
+      assert.equal(result.contacts.emails.fields[0]?.value, 'contact@cedar-consulting.example')
+      assert.equal(result.contacts.phones.fields[0]?.normalizedValue, '+15550100888')
+      assert.equal(result.contacts.socialLinks.fields[0]?.socialPlatform, 'x')
+      assert.equal(result.contacts.emails.fields[0]?.sourceType, 'rdfa')
+    },
+    async function hiddenContentAndInvalidStructuredContactsAreExcluded() {
+      const snapshot = readFixture(fixtures.organization)
+      assert.equal(snapshot.visibleText.includes('private-hidden@invalid.example'), false)
+      assert.equal(snapshot.links.some((link) => link.href.includes('private-hidden')), false)
+      assert.equal(JSON.stringify(snapshot).includes('555-010-0199'), false)
+      assert.equal(JSON.stringify(snapshot).includes('private-person@northwind.example'), false)
+      assert.equal(JSON.stringify(snapshot).includes('private-script@northwind.example'), false)
+      const result = discoverFixture(fixtures.localBusiness)
+      assert.equal(result.contacts.emails.fields.some((field) => field.value.includes('invalid')), false)
+      assert.equal(result.contacts.phones.fields.some((field) => field.value === '12345'), false)
+    },
+    async function malformedStructuredDataAndEmptyPagesHaveExplicitStates() {
+      const malformed = discoverFixture(fixtures.malformed)
+      const empty = discoverFixture(fixtures.empty)
+      assert.equal(malformed.structuredDataStatus, 'malformed')
+      assert.equal(malformed.status, 'partial')
+      assert.match(malformed.unavailableReason, /could not be parsed/)
+      assert.equal(empty.status, 'no-information')
+      assert.equal(empty.contacts.emails.status, 'not-available')
+      assert.equal(empty.contacts.phones.status, 'not-available')
+      assert.equal(empty.contacts.emails.fields.length, 0)
+    },
+    async function discoveryProvenanceConfidenceAndTimestampArePresent() {
+      const result = discoverFixture(fixtures.organization)
+      const fields = [
+        ...result.metadata,
+        ...result.structuredBusinessFields,
+        ...result.contacts.businessName.fields,
+        ...result.contacts.emails.fields,
+        ...result.contacts.phones.fields,
+        ...result.contacts.websites.fields,
+        ...result.contacts.socialLinks.fields,
+      ]
+
+      assert.ok(fields.length > 0)
+      for (const field of fields) {
+        assert.ok(field.value)
+        assert.ok(field.sourceUrl)
+        assert.ok(field.sourceType)
+        assert.ok(field.sourceLocation)
+        assert.ok(field.evidenceReference)
+        assert.ok(field.evidence.length > 0)
+        assert.ok(field.confidence > 0 && field.confidence < 1)
+        assert.ok(field.confidence <= 0.96)
+        assert.equal(
+          'discoveredAt' in field ? field.discoveredAt : field.extractedAt,
+          discoveredAt,
+        )
+      }
+    },
+    async function privateAndOriginMismatchSnapshotsReturnNoDiscoveryData() {
+      const fixture = fixtures.organization
+      const snapshot = readFixture(fixture)
+      const privateResult = discoverPage({
+        ...snapshot,
+        pageContext: 'private-or-authenticated',
+        metadata: [],
+        structuredObservations: [],
+        visibleText: '',
+        headings: [],
+        links: [],
+      }, discoveredAt)
+      const changedOrigin = discoverPage({
+        ...snapshot,
+        expectedOriginMatches: false,
+      }, discoveredAt)
+
+      assert.equal(privateResult.status, 'unsupported')
+      assert.equal(privateResult.metadata.length, 0)
+      assert.equal(privateResult.contacts.emails.fields.length, 0)
+      assert.equal(changedOrigin.status, 'unsupported')
+      assert.equal(changedOrigin.structuredBusinessFields.length, 0)
+    },
+  ]
+
+  for (const check of checks) {
+    await check()
+    console.log(`PASS ${check.name}`)
+  }
+
+  console.log(`\n${checks.length} page discovery tests passed.`)
+} finally {
+  restoreLocation()
+  await server.close()
+}

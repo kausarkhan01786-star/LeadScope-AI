@@ -8,6 +8,10 @@ import type {
   ContactPageSnapshot,
   SocialPlatform,
 } from './types'
+import type {
+  EvidenceReference,
+  EvidenceSourceType,
+} from '../shared/evidence'
 
 const emailPattern = /\b[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+\b/gi
 const emailValidationPattern = /^[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+$/i
@@ -94,10 +98,13 @@ export function normalizeEmail(value: string): string | null {
   return validEmail(trimmed) ? trimmed.toLowerCase() : null
 }
 
-function findEmails(text: string): string[] {
-  const matches = text.match(emailPattern) ?? []
+function findEmailMatches(text: string): Array<{ value: string; index: number }> {
+  const matches = [...text.matchAll(emailPattern)].map((match) => ({
+    value: match[0].trim(),
+    index: match.index ?? 0,
+  }))
   emailPattern.lastIndex = 0
-  return matches.map((value) => value.trim()).filter((value) => normalizeEmail(value) !== null)
+  return matches.filter(({ value }) => normalizeEmail(value) !== null)
 }
 
 function normalizedUrl(value: string, baseUrl: string): NormalizedUrl | null {
@@ -162,15 +169,20 @@ export function identifySocialPlatform(hostname: string): SocialPlatform | null 
 }
 
 function classifyContact(
-  text: string,
+  pageTitle: string,
+  visibleText: string,
   headings: ContactPageSnapshot['headings'],
   pageType: PageType,
+  businessContextEvidence: string | null | undefined,
 ): Classification {
-  const evidenceText = `${text} ${headings.map((heading) => heading.text).join(' ')}`
-  const businessEvidence = pageType === 'business-page'
+  const headingText = `${pageTitle} ${headings.map((heading) => heading.text).join(' ')}`
+  const evidenceText = `${headingText} ${visibleText}`
+  const businessEvidence = businessContextEvidence
+    ? 'public structured business entity'
+    : pageType === 'business-page'
     ? 'approved business-page type'
     : /\b(business|company|studio|agency|llc|ltd|inc\.?|incorporated|corporation|sales team|customer support|office)\b/i
-      .exec(evidenceText)?.[0] ?? null
+    .exec(headingText)?.[0] ?? null
   const individualEvidence = pageType === 'freelancer-profile'
     ? 'freelancer profile page type'
     : /\b(personal profile|personal contact|individual contact|freelancer profile)\b/i
@@ -254,13 +266,61 @@ export function deduplicateUrls<Type extends { normalizedValue: string }>(
   return uniqueBy(values, (value) => value.normalizedValue)
 }
 
+function makeEvidence(
+  sourceType: EvidenceSourceType,
+  sourceLocation: string,
+  reference: string,
+  evidence: string,
+): EvidenceReference {
+  return { sourceType, sourceLocation, reference, evidence }
+}
+
+function mergeCandidateEvidence<T extends {
+  normalizedValue: string
+  evidence: readonly EvidenceReference[]
+  confidence: number
+}>(candidates: readonly T[]): T[] {
+  const merged = new Map<string, T>()
+  for (const candidate of candidates) {
+    const previous = merged.get(candidate.normalizedValue)
+    if (!previous) {
+      merged.set(candidate.normalizedValue, candidate)
+      continue
+    }
+
+    const evidence = [...previous.evidence]
+    for (const reference of candidate.evidence) {
+      if (!evidence.some((item) =>
+        item.sourceType === reference.sourceType
+        && item.sourceLocation === reference.sourceLocation
+        && item.reference === reference.reference
+        && item.evidence === reference.evidence)) {
+        evidence.push(reference)
+      }
+    }
+    merged.set(candidate.normalizedValue, {
+      ...previous,
+      evidence,
+      confidence: Math.min(0.97, Math.max(previous.confidence, candidate.confidence)),
+    })
+  }
+  return [...merged.values()]
+}
+
 function emailValues(snapshot: ContactPageSnapshot, sourceUrl: string, extractedAt: string, classification: ContactClassification) {
   const candidates = [
-    ...findEmails(snapshot.visibleText).map((value) => ({
-      value,
-      extractionMethod: 'visible-page-text',
-      confidence: 0.9,
-    })),
+    ...findEmailMatches(snapshot.visibleText).map(({ value, index }) => {
+      return {
+        value,
+        normalizedValue: normalizeEmail(value) ?? value.toLowerCase(),
+        extractionMethod: 'visible-page-text',
+        confidence: 0.9,
+        sourceType: 'visible-text' as const,
+        sourceLocation: 'document.body',
+        evidenceReference: `email:${index}`,
+        evidence: [makeEvidence('visible-text', 'document.body', `email:${index}`, value)],
+      }
+    }),
     ...snapshot.links.flatMap((link) => {
       if (!link.href.toLowerCase().startsWith('mailto:')) {
         return []
@@ -274,23 +334,37 @@ function emailValues(snapshot: ContactPageSnapshot, sourceUrl: string, extracted
         return []
       }
 
-      return findEmails(decodedValue).map((value) => ({
+      return findEmailMatches(decodedValue).map(({ value, index }) => ({
         value,
+        normalizedValue: normalizeEmail(value) ?? value.toLowerCase(),
         extractionMethod: 'visible-mailto-anchor',
         confidence: 0.96,
+        sourceType: 'visible-anchor' as const,
+        sourceLocation: 'a[href^="mailto:"]',
+        evidenceReference: `mailto:${link.href}:${index}`,
+        evidence: [makeEvidence(
+          'visible-anchor',
+          'a[href^="mailto:"]',
+          `mailto:${link.href}:${index}`,
+          `${link.text} ${value}`.trim(),
+        )],
       }))
     }),
   ]
 
-  return deduplicateEmails(candidates)
-    .map(({ value, extractionMethod, confidence }) => makeField<'email'>({
+  return mergeCandidateEvidence(candidates)
+    .map(({ value, normalizedValue, extractionMethod, confidence, sourceType, sourceLocation, evidenceReference, evidence }) => makeField<'email'>({
       type: 'email',
       value,
-      normalizedValue: value.trim().toLowerCase(),
+      normalizedValue,
       sourceUrl,
       extractionMethod,
       confidence,
       extractedAt,
+      sourceType,
+      sourceLocation,
+      evidenceReference,
+      evidence,
     }, classification))
 }
 
@@ -318,6 +392,10 @@ function phoneValues(snapshot: ContactPageSnapshot, sourceUrl: string, extracted
     normalizedValue: string
     extractionMethod: string
     confidence: number
+    sourceType: EvidenceSourceType
+    sourceLocation: string
+    evidenceReference: string
+    evidence: readonly EvidenceReference[]
   }> = []
 
   phonePattern.lastIndex = 0
@@ -331,6 +409,10 @@ function phoneValues(snapshot: ContactPageSnapshot, sourceUrl: string, extracted
         normalizedValue,
         extractionMethod: 'visible-page-text',
         confidence: 0.86,
+        sourceType: 'visible-text',
+        sourceLocation: 'document.body',
+        evidenceReference: `phone:${start}`,
+        evidence: [makeEvidence('visible-text', 'document.body', `phone:${start}`, value)],
       })
     }
   }
@@ -350,11 +432,20 @@ function phoneValues(snapshot: ContactPageSnapshot, sourceUrl: string, extracted
       normalizedValue,
       extractionMethod: 'visible-tel-anchor',
       confidence: 0.96,
+      sourceType: 'visible-anchor',
+      sourceLocation: 'a[href^="tel:"]',
+      evidenceReference: `tel:${link.href}`,
+      evidence: [makeEvidence(
+        'visible-anchor',
+        'a[href^="tel:"]',
+        `tel:${link.href}`,
+        `${link.text} ${value}`.trim(),
+      )],
     })
   }
 
-  return deduplicatePhones(candidates)
-    .map(({ value, normalizedValue, extractionMethod, confidence }) => makeField<'phone'>({
+  return mergeCandidateEvidence(candidates)
+    .map(({ value, normalizedValue, extractionMethod, confidence, sourceType, sourceLocation, evidenceReference, evidence }) => makeField<'phone'>({
       type: 'phone',
       value,
       normalizedValue,
@@ -362,6 +453,10 @@ function phoneValues(snapshot: ContactPageSnapshot, sourceUrl: string, extracted
       extractionMethod,
       confidence,
       extractedAt,
+      sourceType,
+      sourceLocation,
+      evidenceReference,
+      evidence,
     }, classification))
 }
 
@@ -387,9 +482,11 @@ export function extractContactsFromPage(
   }
 
   const classification = classifyContact(
-    `${snapshot.pageTitle ?? ''} ${snapshot.visibleText}`,
+    snapshot.pageTitle ?? '',
+    snapshot.visibleText,
     snapshot.headings,
     pageType,
+    snapshot.businessContextEvidence,
   )
   const headings = snapshot.headings
     .map((heading) => ({
@@ -413,6 +510,15 @@ export function extractContactsFromPage(
       extractionMethod: businessHeading ? 'visible-business-heading' : 'page-title',
       confidence: businessHeading ? 0.9 : 0.68,
       extractedAt,
+      sourceType: businessHeading ? 'visible-text' : 'document-title',
+      sourceLocation: businessHeading ? 'h1, h2' : 'document.title',
+      evidenceReference: businessHeading ? 'business-name-heading' : 'page-title',
+      evidence: [makeEvidence(
+        businessHeading ? 'visible-text' : 'document-title',
+        businessHeading ? 'h1, h2' : 'document.title',
+        businessHeading ? 'business-name-heading' : 'page-title',
+        businessHeading ? businessNameValue : pageTitle,
+      )],
     }, classification.value)]
     : []
 
@@ -429,34 +535,58 @@ export function extractContactsFromPage(
     }
     return [{ ...link, url }]
   })
-  const websites = deduplicateUrls(websiteCandidates.map(({ url }) => ({
+  const websites = mergeCandidateEvidence(websiteCandidates.map(({ text, url }, index) => ({
+    value: url.value,
     normalizedValue: url.value,
-  }))).map(({ normalizedValue }) => makeField<'website'>({
+    confidence: 0.9,
+    sourceType: 'visible-anchor' as const,
+    sourceLocation: 'a[href]',
+    evidenceReference: `business-website:${index}`,
+    evidence: [makeEvidence('visible-anchor', 'a[href]', `business-website:${index}`, text)],
+  }))).map(({ value, normalizedValue, confidence, sourceType, sourceLocation, evidenceReference, evidence }) => makeField<'website'>({
       type: 'website',
-      value: normalizedValue,
+      value,
       normalizedValue,
       sourceUrl,
       extractionMethod: 'visible-official-website-anchor',
-      confidence: 0.9,
+      confidence,
       extractedAt,
+      sourceType,
+      sourceLocation,
+      evidenceReference,
+      evidence,
     }, classification.value))
 
-  const socialCandidates = snapshot.links.flatMap((link) => {
+  const socialCandidates = snapshot.links.flatMap((link, index) => {
     const url = normalizedUrl(link.href, sourceUrl)
     const platform = url ? identifySocialPlatform(url.hostname) : null
     return url && platform
-      ? [{ url, platform, normalizedValue: url.value }]
+      ? [{
+        url,
+        platform,
+        value: url.value,
+        normalizedValue: url.value,
+        confidence: 0.96,
+        sourceType: 'visible-anchor' as const,
+        sourceLocation: 'a[href]',
+        evidenceReference: `social-link:${index}`,
+        evidence: [makeEvidence('visible-anchor', 'a[href]', `social-link:${index}`, link.text)],
+      }]
       : []
   })
-  const socialLinks = deduplicateUrls(socialCandidates)
-    .map(({ url, platform }) => makeField<'social-link'>({
+  const socialLinks = mergeCandidateEvidence(socialCandidates)
+    .map(({ value, normalizedValue, platform, confidence, sourceType, sourceLocation, evidenceReference, evidence }) => makeField<'social-link'>({
       type: 'social-link',
-      value: url.value,
-      normalizedValue: url.value,
+      value,
+      normalizedValue,
       sourceUrl,
       extractionMethod: 'visible-social-anchor',
-      confidence: 0.96,
+      confidence,
       extractedAt,
+      sourceType,
+      sourceLocation,
+      evidenceReference,
+      evidence,
       socialPlatform: platform,
     }, classification.value))
 

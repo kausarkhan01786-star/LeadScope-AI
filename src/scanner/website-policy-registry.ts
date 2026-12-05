@@ -69,7 +69,8 @@ const genericRestrictions = [
   'Read-only observation of the active tab only.',
   'The active origin is checked before each page reader.',
   'No crawling, link following, network requests, or external data transfer.',
-  'No contact extraction, marketplace extraction, or account data collection.',
+  'Only visible page information, approved metadata, and whitelisted Schema.org business properties are observed.',
+  'No marketplace extraction, private account data, or hidden contact details are collected.',
   'A page without detected access signals is only a public-looking candidate; this is not proof of authorization.',
 ]
 
@@ -235,8 +236,14 @@ export function evaluateWebsitePolicy(
     pageType: 'general-page',
     status: 'limited',
     reason:
-      'Generic observation is limited to page metadata and visible headings on this public-looking page.',
-    capabilities: ['page-metadata', 'visible-page-information'],
+    'Generic discovery is limited to approved metadata, visible information, and business-related structured data on this public-looking page.',
+    capabilities: [
+    'page-metadata',
+    'visible-page-information',
+    'structured-data-discovery',
+    'public-business-contacts',
+    'social-links',
+    ],
     accessMethod: 'activeTab',
     restrictions: genericRestrictions,
     adapterIds: ['generic-website'],

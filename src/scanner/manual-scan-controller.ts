@@ -8,14 +8,15 @@ import {
   runAdapter,
 } from '../adapters/generic-website-adapter'
 import { readPageEligibility } from '../content/read-page-eligibility'
-import { readVisiblePageInformation } from '../content/read-visible-page-information'
+import { readPageDiscoverySnapshot } from '../content/read-page-discovery-snapshot'
+import type { PageDiscoverySnapshot } from '../discovery/types'
 import { evaluateWebsitePolicy } from './website-policy-registry'
 import type {
   PageEligibilityReadResult,
+  PageDiscoveryReadResult,
   PageType,
   ScanResult,
   ScanStatus,
-  VisiblePageInformationResult,
   WebsitePolicyDecision,
 } from './types'
 import { pageTypes } from './types'
@@ -31,11 +32,11 @@ export interface ManualScanDependencies {
     tabId: number,
     expectedOrigin: string,
   ) => Promise<PageEligibilityReadResult>
-  readVisiblePageInformation: (
+  readPageDiscoverySnapshot: (
     tabId: number,
     expectedOrigin: string,
     expectedSourceUrl: string,
-  ) => Promise<VisiblePageInformationResult>
+  ) => Promise<PageDiscoveryReadResult>
   now: () => string
 }
 
@@ -112,25 +113,93 @@ function isPageEligibilityResult(
   )
 }
 
-function isVisiblePageInformation(
+function isPageDiscoverySnapshot(
   value: unknown,
-): value is VisiblePageInformationResult {
+): value is PageDiscoverySnapshot {
   if (typeof value !== 'object' || value === null) {
     return false
   }
   const result = value as Record<string, unknown>
+  const isOneOf = (candidate: unknown, values: readonly string[]) =>
+    typeof candidate === 'string' && values.includes(candidate)
+  const metadataTypes = [
+    'page-title',
+    'meta-description',
+    'canonical-url',
+    'og-title',
+    'og-description',
+    'og-url',
+    'og-site-name',
+    'twitter-title',
+    'twitter-description',
+    'twitter-url',
+    'twitter-site',
+    'application-name',
+  ]
+  const structuredTypes = [
+    'business-type',
+    'business-name',
+    'address',
+    'email',
+    'phone',
+    'website',
+    'social-link',
+  ]
   return (
     (result.pageTitle === null || typeof result.pageTitle === 'string') &&
     typeof result.sourceUrl === 'string' &&
     typeof result.domain === 'string' &&
     typeof result.expectedOriginMatches === 'boolean' &&
-    typeof result.pageContext === 'string' &&
+    isOneOf(result.pageContext, [
+      'public-candidate',
+      'private-or-authenticated',
+      'origin-mismatch',
+      'unsupported-page-type',
+      'unreadable',
+    ]) &&
+    result.pageType === 'general-page' &&
+    typeof result.visibleText === 'string' &&
+    Array.isArray(result.links) &&
+    result.links.every((link) =>
+      typeof link === 'object' && link !== null
+      && typeof (link as Record<string, unknown>).href === 'string'
+      && typeof (link as Record<string, unknown>).text === 'string') &&
+    Array.isArray(result.headings) &&
+    result.headings.every((heading) =>
+      typeof heading === 'object' && heading !== null
+      && [1, 2].includes((heading as Record<string, unknown>).level as number)
+      && typeof (heading as Record<string, unknown>).text === 'string') &&
     (result.pageTypeMarker === null ||
       typeof result.pageTypeMarker === 'string') &&
-    (result.pageDescription === null ||
-      typeof result.pageDescription === 'string') &&
-    Array.isArray(result.headings) &&
-    result.headings.every((heading) => typeof heading === 'string') &&
+    Array.isArray(result.metadata) &&
+    result.metadata.every((observation) =>
+      typeof observation === 'object' && observation !== null
+      && isOneOf((observation as Record<string, unknown>).type, metadataTypes)
+      && typeof (observation as Record<string, unknown>).value === 'string'
+      && isOneOf((observation as Record<string, unknown>).sourceType, [
+        'document-title',
+        'meta-tag',
+        'canonical-link',
+      ])
+      && typeof (observation as Record<string, unknown>).sourceLocation === 'string') &&
+    Array.isArray(result.structuredObservations) &&
+    result.structuredObservations.every((observation) => {
+      if (typeof observation !== 'object' || observation === null) {
+        return false
+      }
+      const structured = observation as Record<string, unknown>
+      return isOneOf(structured.type, structuredTypes)
+        && typeof structured.value === 'string'
+        && typeof structured.entityType === 'string'
+        && isOneOf(structured.sourceType, ['json-ld', 'microdata', 'rdfa'])
+        && typeof structured.sourceLocation === 'string'
+        && typeof structured.evidenceReference === 'string'
+    }) &&
+    ['available', 'none', 'malformed', 'partial'].includes(
+      result.structuredDataStatus as string,
+    ) &&
+    (result.businessContextEvidence === null
+      || typeof result.businessContextEvidence === 'string') &&
     (result.reason === null || typeof result.reason === 'string')
   )
 }
@@ -159,6 +228,7 @@ function makeResult(
     pageType?: PageType | null
     adapter?: WebsiteAdapter | null
     extractedFields?: ScanResult['extractedFields']
+    discovery?: ScanResult['discovery']
     supportedCapabilities?: ScanResult['supportedCapabilities']
     pageTypeSource?: ScanResult['provenance']['pageTypeSource']
   },
@@ -172,6 +242,7 @@ function makeResult(
     policy,
     supportedCapabilities: values.supportedCapabilities ?? [],
     extractedFields: values.extractedFields ?? [],
+    discovery: values.discovery ?? null,
     provenance: {
       initiatedBy: 'user',
       accessMethod: policy.accessMethod,
@@ -206,8 +277,9 @@ function buildAdapterContext(options: {
   domain: string
   origin: string
   pageType: PageType
+  discoveredAt: string
   requestedCapabilities: AdapterContext['requestedCapabilities']
-  observation?: VisiblePageInformationResult
+  observation?: PageDiscoverySnapshot
 }): AdapterContext {
   return {
     pageTitle: options.pageTitle,
@@ -215,6 +287,7 @@ function buildAdapterContext(options: {
     domain: options.domain,
     origin: options.origin,
     pageType: options.pageType,
+    discoveredAt: options.discoveredAt,
     requestedCapabilities: options.requestedCapabilities,
     ...(options.observation ? { observation: options.observation } : {}),
   }
@@ -285,6 +358,7 @@ export async function runManualScan(
     domain: tabAddress.domain,
     origin: tabAddress.origin,
     pageType: 'general-page',
+    discoveredAt: now,
     requestedCapabilities: ['page-eligibility'],
   })
   const eligibilityAdapter = registry.select(
@@ -382,6 +456,7 @@ export async function runManualScan(
     domain: eligibilityAddress.domain,
     origin: eligibilityAddress.origin,
     pageType: 'general-page',
+    discoveredAt: now,
     requestedCapabilities: observationPolicy.capabilities,
   })
   const observationAdapter = registry.select(
@@ -403,9 +478,9 @@ export async function runManualScan(
     })
   }
 
-  let pageInformation: unknown
+  let pageDiscoverySnapshot: unknown
   try {
-    pageInformation = await dependencies.readVisiblePageInformation(
+    pageDiscoverySnapshot = await dependencies.readPageDiscoverySnapshot(
       tab.id,
       eligibilityAddress.origin,
       eligibility.sourceUrl,
@@ -420,31 +495,32 @@ export async function runManualScan(
       adapter: observationAdapter,
       message: error instanceof Error
         ? error.message
-        : 'Visible page information could not be read.',
+        : 'Public page discovery information could not be read.',
     })
   }
 
-  if (!isVisiblePageInformation(pageInformation)) {
+  if (!isPageDiscoverySnapshot(pageDiscoverySnapshot)) {
     return makeResult(observationPolicy, now, {
       scanStatus: 'failed',
       sourceUrl: eligibilityAddress.sourceUrl,
       domain: eligibilityAddress.domain,
       pageType: 'general-page',
       adapter: observationAdapter,
-      message: 'Chrome returned invalid visible page information.',
+      message: 'Chrome returned invalid page discovery information.',
     })
   }
 
-  const informationAddress = parsePageAddress(pageInformation.sourceUrl)
+  const informationAddress = parsePageAddress(pageDiscoverySnapshot.sourceUrl)
   if (
     !informationAddress ||
-    !pageInformation.expectedOriginMatches ||
+    !pageDiscoverySnapshot.expectedOriginMatches ||
     informationAddress.origin !== eligibilityAddress.origin ||
     informationAddress.domain !== eligibilityAddress.domain ||
-    !samePageLocation(eligibility.sourceUrl, pageInformation.sourceUrl)
+    pageDiscoverySnapshot.domain !== informationAddress.domain ||
+    !samePageLocation(eligibility.sourceUrl, pageDiscoverySnapshot.sourceUrl)
   ) {
     const policy = evaluateWebsitePolicy({
-      url: pageInformation.sourceUrl,
+      url: pageDiscoverySnapshot.sourceUrl,
       stage: 'observation',
       pageContext: 'origin-mismatch',
     })
@@ -453,31 +529,31 @@ export async function runManualScan(
       sourceUrl: informationAddress?.sourceUrl ?? null,
       domain: informationAddress?.domain ?? null,
       adapter: observationAdapter,
-      message: 'Page provenance changed before visible information was returned.',
+      message: 'Page provenance changed before discovery information was returned.',
     })
   }
 
-  if (pageInformation.pageContext !== 'public-candidate') {
+  if (pageDiscoverySnapshot.pageContext !== 'public-candidate') {
     const policy = evaluateWebsitePolicy({
-      url: pageInformation.sourceUrl,
+      url: pageDiscoverySnapshot.sourceUrl,
       stage: 'observation',
-      pageContext: pageInformation.pageContext,
-      pageTypeMarker: pageInformation.pageTypeMarker,
+      pageContext: pageDiscoverySnapshot.pageContext,
+      pageTypeMarker: pageDiscoverySnapshot.pageTypeMarker,
     })
     return makeResult(policy, now, {
       scanStatus: policyStatusToScanStatus(policy.status),
       sourceUrl: informationAddress.sourceUrl,
       domain: informationAddress.domain,
       adapter: observationAdapter,
-      message: pageInformation.reason ?? policy.reason,
+      message: pageDiscoverySnapshot.reason ?? policy.reason,
     })
   }
 
   const finalPolicy = evaluateWebsitePolicy({
-    url: pageInformation.sourceUrl,
+    url: pageDiscoverySnapshot.sourceUrl,
     stage: 'observation',
-    pageContext: pageInformation.pageContext,
-    pageTypeMarker: pageInformation.pageTypeMarker,
+    pageContext: pageDiscoverySnapshot.pageContext,
+    pageTypeMarker: pageDiscoverySnapshot.pageTypeMarker,
   })
   if (finalPolicy.status !== 'limited') {
     return makeResult(finalPolicy, now, {
@@ -490,13 +566,14 @@ export async function runManualScan(
   }
 
   const finalContext = buildAdapterContext({
-    pageTitle: pageInformation.pageTitle,
+    pageTitle: pageDiscoverySnapshot.pageTitle,
     sourceUrl: informationAddress.sourceUrl,
     domain: informationAddress.domain,
     origin: informationAddress.origin,
     pageType: 'general-page',
+    discoveredAt: now,
     requestedCapabilities: finalPolicy.capabilities,
-    observation: pageInformation,
+    observation: pageDiscoverySnapshot,
   })
 
   try {
@@ -507,18 +584,22 @@ export async function runManualScan(
     )
     return makeResult(finalPolicy, now, {
       scanStatus: 'completed',
-      pageTitle: pageInformation.pageTitle,
+      pageTitle: pageDiscoverySnapshot.pageTitle,
       sourceUrl: informationAddress.sourceUrl,
       domain: informationAddress.domain,
       pageType: 'general-page',
       adapter: observationAdapter,
       extractedFields: output.extractedFields,
+      discovery: output.discovery,
       supportedCapabilities: finalPolicy.capabilities,
-      pageTypeSource: pageInformation.pageTypeMarker
+      pageTypeSource: pageDiscoverySnapshot.pageTypeMarker
         ? 'page-marker'
         : 'generic-fallback',
-      message:
-        'Limited generic scan completed. Only page metadata and visible headings were observed; no contacts were extracted.',
+      message: output.discovery.status === 'no-information'
+        ? 'Scan completed. No supported metadata, structured business information, or public business contacts were found.'
+        : output.discovery.status === 'partial'
+          ? 'Scan completed with partial discovery; some structured information was unavailable or malformed.'
+          : 'Generic page discovery completed. Verify all source information before relying on it.',
     })
   } catch (error) {
     return makeResult(finalPolicy, now, {
@@ -580,7 +661,7 @@ export async function scanActiveTab(): Promise<ScanResult> {
           )
         }
       },
-      async readVisiblePageInformation(
+      async readPageDiscoverySnapshot(
         tabId,
         expectedOrigin,
         expectedSourceUrl,
@@ -588,12 +669,12 @@ export async function scanActiveTab(): Promise<ScanResult> {
         try {
           const [injection] = await chrome.scripting.executeScript({
             target: { tabId },
-            func: readVisiblePageInformation,
+            func: readPageDiscoverySnapshot,
             args: [expectedOrigin, expectedSourceUrl],
           })
           if (!injection?.result) {
             throw new ScannerAccessError(
-              'Chrome returned no visible page information.',
+              'Chrome returned no page discovery information.',
             )
           }
           return injection.result
@@ -602,7 +683,7 @@ export async function scanActiveTab(): Promise<ScanResult> {
             throw error
           }
           throw new ScannerAccessError(
-            'Chrome denied access to visible page information.',
+            'Chrome denied access to page discovery information.',
           )
         }
       },

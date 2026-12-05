@@ -4,6 +4,7 @@ import type {
   WebsiteAdapter,
 } from './types'
 import type { WebsitePolicyDecision } from '../scanner/types'
+import { discoverPage } from '../discovery/page-discovery'
 
 function urlMatchesOrigin(
   sourceUrl: string,
@@ -109,38 +110,35 @@ const genericWebsiteAdapter: WebsiteAdapter = {
     'page-eligibility',
     'page-metadata',
     'visible-page-information',
+    'structured-data-discovery',
+    'public-business-contacts',
+    'social-links',
   ],
   async scan(context) {
     const observation = context.observation
     if (!observation || observation.pageContext !== 'public-candidate') {
-      return { extractedFields: [] }
+      throw new Error('The generic adapter requires an approved page discovery snapshot.')
     }
 
-    const extractedFields = []
-
-    if (observation.pageDescription) {
-      extractedFields.push({
-        name: 'Page description',
-        value: observation.pageDescription,
-        sourceUrl: context.sourceUrl,
-        visibility: 'public-metadata' as const,
-        extractionMethod: 'meta-description',
+    const discovery = discoverPage(observation, context.discoveredAt)
+    return {
+      discovery,
+      extractedFields: discovery.metadata.map((field) => ({
+        name: field.type,
+        value: field.value,
+        normalizedValue: field.normalizedValue,
+        sourceUrl: field.sourceUrl,
+        visibility: 'public-metadata',
+        extractionMethod: field.sourceType,
         adapterId: 'generic-website',
-      })
+        sourceType: field.sourceType,
+        sourceLocation: field.sourceLocation,
+        evidenceReference: field.evidenceReference,
+        evidence: field.evidence,
+        confidence: field.confidence,
+        discoveredAt: field.discoveredAt,
+      })),
     }
-
-    for (const heading of observation.headings) {
-      extractedFields.push({
-        name: 'Visible heading',
-        value: heading,
-        sourceUrl: context.sourceUrl,
-        visibility: 'public-visible' as const,
-        extractionMethod: 'visible-heading',
-        adapterId: 'generic-website',
-      })
-    }
-
-    return { extractedFields }
   },
 }
 

@@ -1,0 +1,22 @@
+{
+  "sourceUrl": "https://cedar-consulting.example/",
+  "pageTitle": "Cedar Consulting",
+  "metadata": [],
+  "canonicalUrl": null,
+  "visibleText": "Cedar Consulting is a business services company.",
+  "headings": [{ "level": 1, "text": "Cedar Consulting" }],
+  "visibleLinks": [],
+  "jsonLd": [],
+  "microdata": [],
+  "rdfa": [
+    {
+      "type": "schema:ProfessionalService",
+      "properties": [
+        { "name": "name", "value": "Cedar Consulting" },
+        { "name": "email", "value": "contact@cedar-consulting.example" },
+        { "name": "telephone", "value": "+1 555 010 0888" },
+        { "name": "sameAs", "value": "https://x.com/cedarconsulting" }
+      ]
+    }
+  ]
+}

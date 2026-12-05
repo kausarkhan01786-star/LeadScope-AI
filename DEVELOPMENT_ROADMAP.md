@@ -1,10 +1,10 @@
 # Development roadmap
 
 LeadScope AI is a local-first Universal Website & Marketplace Lead
-Intelligence Chrome Extension. The implemented scanner is a limited,
-user-triggered generic observation foundation, not universal production
-support. Site/page-specific access and capability review remains a prerequisite
-for broader extraction.
+Intelligence Chrome Extension. The implemented scanner provides limited,
+user-triggered generic discovery, not universal production support.
+Site/page-specific access and capability review remains a prerequisite for
+broader extraction.
 
 ## Phase 0 — Project initialization (complete)
 
@@ -25,21 +25,22 @@ for broader extraction.
   ordering.
 - Marketplace/restricted outcomes and fixture-based scanner tests.
 
-## Phase 2B — Safe contact extraction module (complete; fixture-only)
+## Phase 2B — Safe contact extraction module (complete)
 
 - Reusable visible email, phone, website, social-link, business-name, and
   classification extraction with field provenance and confidence.
-- Fixture tests exclude hidden content, form values, scripts, embedded JSON,
-  and malformed values.
-- This module is not connected to the Phase 3A live generic scanner.
+- Fixture tests exclude hidden content, form values, arbitrary scripts,
+  embedded non-JSON-LD payloads, and malformed values.
+- Normalization, classification, confidence, and provenance helpers are reused
+  by the Phase 3B generic discovery path.
 
 ## Phase 2C — Authorized Vercel contact test (historical; superseded)
 
 - A previous phase temporarily enabled a single user-authorized Vercel test
   origin for controlled contact extraction.
-- Phase 3A removes that origin's product-level special status. It is not
-  listed as a production allowlist, and the generic live scanner does not
-  perform contact extraction.
+- Phase 3A removed that origin's product-level special status. It is not a
+  production allowlist; Vercel hosts follow the same generic policy as other
+  eligible origins.
 
 ## Phase 3A — Universal website scanner architecture (complete)
 
@@ -50,11 +51,10 @@ for broader extraction.
   decision matches the current HTTPS origin and requested capability. There
   is no wildcard host allowlist or broad host permission.
 - Added two-stage page checks. A limited eligibility reader runs only after
-  policy approval; visible page information is read only after a second
-  policy decision.
+  policy approval; page information is read only after a second policy
+  decision.
 - Generic live observation is limited to page title, metadata description,
-  and visible headings. It does not extract contacts or
-  marketplace listings.
+  and visible headings. It does not activate marketplace extraction.
 - HTTP, malformed/non-web URLs, known marketplace hosts, restricted hosts,
   private/authentication-like routes, authenticated indicators, origin
   changes, and unreviewed page types fail safely.
@@ -77,23 +77,49 @@ for broader extraction.
 - Unit tests use local mocks/fixtures. A real Chrome browser scan has not been
   performed as part of this phase.
 
-## Phase 3B — Reviewed platform and page adapters (planned; not started)
+## Phase 3B — Advanced page discovery engine (complete)
 
-- Select one platform/page type only after current access and policy review.
-- Add exact host/route recognition, adapter capabilities, provenance, and
-  sanitized fixtures for allowed and denied contexts.
-- Keep marketplace extraction disabled until the chosen access method is
-  approved. Do not bypass login, CAPTCHA, access controls, rate limits, or
-  site restrictions.
+- Added metadata discovery for title, description, canonical URL, Open Graph,
+  Twitter, and application-name fields. Conflicting values remain attributed
+  to their separate sources.
+- Added allowlisted Organization, LocalBusiness, ProfessionalService, and
+  ContactPoint discovery from JSON-LD; visible Microdata and RDFa are supported
+  for business-related properties.
+- Connected the generic adapter to public business contact hints from visible
+  text/anchors and supported business structured data. It validates email,
+  phone, website, and social-host values and requires business context.
+- Preserves source type/location, evidence reference, confidence, and
+  discovery timestamp; duplicate values merge evidence rather than discard it.
+- The reader rechecks origin, exact page location, page type, and visible
+  access signals after policy approval. Hidden text, arbitrary scripts,
+  non-JSON-LD embedded data, private profiles, and unsupported contexts are
+  excluded.
+- Added deterministic fixtures for Organization/LocalBusiness JSON-LD,
+  Microdata, RDFa, malformed/empty data, conflicting metadata, duplicate
+  contacts, invalid values, and provenance.
+- No marketplace extraction, crawling, external API, broad host permission,
+  AI scoring, or persistence was added. Live browser testing has not been
+  performed.
 
-## Phase 4 — Contact capability review (planned)
+### Phase 3B limitations
 
-- Review whether and where the Phase 2B contact extractor may be used live.
-- Gate each contact capability separately; preserve public-visible provenance,
-  confidence, classification, and unavailable states.
-- Never infer or fabricate private/personal information.
+- Generic policy applies only to a user-selected HTTPS page that passes
+  conservative eligibility heuristics. It does not prove that the page is
+  public or that a site permits automated observation.
+- Structured data is publisher-provided and may be stale or inaccurate.
+  Confidence records evidence quality, not independent verification.
+- Marketplace hosts remain review-required and have no extraction adapter.
 
-## Phase 5 — Lead intelligence (planned)
+## Phase 3C — Reviewed platform/page adapters (planned; not started)
+
+- Review one platform/page type at a time, beginning with its access rules and
+  whether public observation is permitted.
+- Add narrowly scoped policy, adapter capabilities, evidence contracts, and
+  sanitized allowed/denied fixtures.
+- Keep marketplace extraction disabled until explicitly reviewed. Do not
+  bypass login, CAPTCHA, access controls, rate limits, or site restrictions.
+
+## Phase 4 — Lead intelligence (planned)
 
 - Add evidence-based buyer/seller/freelancer/employer/business classification
   with an explicit unknown state.
@@ -101,14 +127,14 @@ for broader extraction.
   explainable lead scores distinct.
 - Do not describe scores as verified intent or certainty.
 
-## Phase 6 — Local persistence and review (planned)
+## Phase 5 — Local persistence and review (planned)
 
 - Add a versioned Dexie schema, migrations, repository tests, and explicit
   user-reviewed save/update/delete flows.
 - Store only permitted, necessary data locally and preserve source provenance.
 - No accounts, cloud sync, subscriptions, or payment flows.
 
-## Phase 7 — CSV export (planned)
+## Phase 6 — CSV export (planned)
 
 - Export only user-selected/reviewed records.
 - Escape values correctly and preserve source/provenance where appropriate.

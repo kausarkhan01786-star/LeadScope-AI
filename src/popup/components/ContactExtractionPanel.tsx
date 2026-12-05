@@ -49,6 +49,9 @@ function ContactGroup<Type extends ContactFieldType>({
                 <small>
                   Confidence {Math.round(field.confidence * 100)}% · {field.classification}
                 </small>
+                <small>
+                  Evidence: {field.sourceType} · {field.sourceLocation} · {field.evidenceReference}
+                </small>
                 <small className="contact-source">
                   Source: <a href={field.sourceUrl} target="_blank" rel="noreferrer">
                     {field.sourceUrl}
@@ -79,9 +82,9 @@ export function ContactExtractionPanel({
         ? 'INVALID SOURCE'
         : 'NOT ENABLED'
   const statusDescription = result.status === 'extracted'
-    ? 'Visible on the approved page; verify before relying on these details.'
+    ? 'Found on this public-looking page; verify independently before relying on these details.'
     : result.status === 'no-contact-data'
-      ? 'No supported contact details were visible on the approved page.'
+      ? 'No supported public business contact details were found.'
       : result.status === 'invalid-source'
         ? 'Source validation failed; no contact details are available.'
         : 'Contact fields were not inspected because this page is not approved.'

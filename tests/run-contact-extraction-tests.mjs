@@ -355,6 +355,17 @@ try {
       assert.equal(unknown.classificationConfidence, 0)
       assert.equal(unknown.businessName.status, 'not-available')
     },
+    async function bodyOnlyBusinessMentionDoesNotEstablishBusinessContactContext() {
+      const result = extractContactsFromPage({
+        ...emptySnapshot,
+        pageTitle: 'Contact',
+        headings: [{ level: 1, text: 'Personal portfolio' }],
+        visibleText: 'I support business projects. Personal profile email me at me@example.test.',
+      }, 'contact-page', scannedAt)
+
+      assert.equal(result.classification, 'individual')
+      assert.equal(result.businessName.status, 'not-available')
+    },
     async function marketingHeadingDoesNotOverrideClearBrandInPageTitle() {
       const result = extractContactsFromPage({
         ...emptySnapshot,

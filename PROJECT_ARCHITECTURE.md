@@ -1,16 +1,17 @@
 # LeadScope AI architecture
 
 LeadScope AI is a local-first Universal Website & Marketplace Lead
-Intelligence Chrome Extension. Phase 3A establishes an extensible, manual
-website-observation architecture. It is not universal production support:
-each additional page type or extraction capability requires separate
+Intelligence Chrome Extension. Phases 3A and 3B provide an extensible,
+manual website-discovery architecture. It is not universal production
+support: each additional page type or marketplace capability requires separate
 implementation and policy review.
 
 ## Current implementation
 
 - **Popup** (`src/popup/`): user-triggered scan action, active-page status,
-  policy explanation, supported capabilities, and provenance-aware observed
-  page information. Demo leads remain visibly labeled preview data.
+  policy explanation, supported capabilities, discovered metadata, structured
+  business fields, public contact hints, provenance, and confidence. Demo leads
+  remain visibly labeled preview data.
 - **Scanner** (`src/scanner/`): staged URL/policy checks, manual scan
   controller, typed results, and explicit blocked, review-required,
   permission-required, and failed states.
@@ -22,19 +23,26 @@ implementation and policy review.
   marketplaces have explicit outcomes.
 - **Generic adapter** (`src/adapters/generic-website-adapter.ts`): matches the
   exact origin bound to the current user-initiated scan and the `general-page`
-  type. It supports eligibility, page metadata, and visible-page-information
-  capabilities. It returns page description and visible headings with source
-  provenance; it does not extract contact or marketplace data.
+  type. It supports page eligibility, metadata, visible information, structured
+  business data, public business contacts, and validated social links. This is
+  a generic adapter architecture, not a guarantee of compatibility or
+  authorization for every page.
 - **Content readers** (`src/content/`): the first reader checks origin,
   private/authentication indicators, and page-type marker without returning
-  page title or content. Only after a second policy decision does a separate
-  reader return page title, description metadata, and visible headings. Both
-  readers re-check the page location and private
-  context. The contact-specific reader is not called by the live generic
-  scanner.
-- **Contacts** (`src/contacts/`): Phase 2B visible-contact parsing and
-  provenance remain as an isolated, fixture-tested module. It is not enabled
-  for live pages in Phase 3A.
+  page title or content. Only after a second policy decision does the
+  discovery reader re-check exact location and access signals, then read
+  selected metadata, visible DOM text/anchors, whitelisted JSON-LD business
+  properties, and visible Microdata/RDFa business properties.
+- **Discovery** (`src/discovery/`): normalizes metadata and structured
+  observations; retains conflicting sources and merges duplicate evidence;
+  validates contact values and social hostnames; and returns structured
+  business fields with confidence and timestamps.
+- **Contacts** (`src/contacts/`): reuses the Phase 2B normalization,
+  classification, validation, and deduplication helpers. Live generic scans
+  return business contact hints only when public business context is
+  established. A `Person` email/phone is considered only when nested in a
+  business `ContactPoint` and visibly presented on the page; arbitrary
+  person/profile data is not collected.
 - **Marketplace policies**: Fiverr, Upwork, Freelancer.com, 99designs, and
   PeoplePerHour are review-required. No marketplace content reader or adapter
   is enabled. Site policy must be reviewed before any marketplace capability
@@ -57,16 +65,17 @@ implementation and policy review.
    The selected adapter is checked against that exact origin and requested
    capability before the eligibility reader is injected.
 5. The eligibility reader checks origin, private/authentication indicators,
-   and page-type marker. It does not return the title, visible headings, or
-   page description.
+   and page-type marker. It does not return the title or page content.
 6. Policy is evaluated again. Only a public-looking `general-page` receives
-   `page-metadata` and `visible-page-information`.
-7. The visible information reader rechecks origin, exact page location,
-   authentication signals, and page type before returning limited metadata
-   and visible headings. It does not read full    body text or collect anchor URLs.
-8. The adapter returns fields with source URL, visibility, method, and adapter
-   provenance. The popup displays the policy result and only those returned
-   fields.
+   metadata, visible-information, structured-data, and public-contact
+   capabilities.
+7. The discovery reader rechecks origin, exact page location, authentication
+   signals, and page type before collecting selected metadata, visible text,
+   visible anchors, whitelisted JSON-LD business properties, and visible
+   Microdata/RDFa business properties.
+8. The adapter normalizes observations, validates contact values, retains
+   field-level evidence, deduplicates without discarding distinct sources, and
+   returns confidence/timestamps. The popup renders only returned data.
 
 If the page changes origin/location, looks private or authenticated, declares
 an unsupported page type, or cannot be read safely, the scan returns an
@@ -88,37 +97,40 @@ observation.
 - These page-context checks are conservative heuristics, not proof of public
   access. If a context is ambiguous, add a reviewed policy/adapter or keep it
   unsupported; do not inspect private account data.
-- No cookies, local/session storage, scripts, embedded JSON, network/API
-  responses, hidden form values, or full HTML are read by the generic scanner.
+- No cookies, local/session storage, arbitrary script contents, embedded
+  non-JSON-LD payloads, network/API responses, hidden form values, or full HTML
+  are read. Only `application/ld+json` is parsed, and only whitelisted
+  business-related properties are returned.
 - No crawling, external-link following, automatic background scans, backend
   scraping, or external data transfer is implemented.
+- Visible contact hints come from visible body text and relevant visible
+  `mailto:`/`tel:` or public social/business anchors. Structured contact hints
+  come from supported Organization/LocalBusiness/ProfessionalService business
+  context (including ContactPoint). Obfuscated, private, or unsupported values
+  are excluded.
 - No marketplace extraction is enabled. The registered marketplace list is
   intentionally explicit; unknown sites receive only the limited generic
   policy and are not represented as platform-supported.
 - The previous Vercel test origin is no longer a product allowlist. It can be
-  used as a generic HTTPS fixture origin only; live contact extraction is not
-  connected.
+  used as a generic HTTPS test origin only and has no special product role.
 
 ## Provenance and data model
 
-Generic observed fields include a name/value, normalized scan source URL,
-`public-visible` or `public-metadata` visibility, extraction method, and
-adapter ID. Scan provenance records the manual initiation, `activeTab` access
-method, policy ID/status, adapter/version, page-type source, and timestamp.
-No contact confidence or lead score is generated by this phase.
-
-The Phase 2B contact extractor retains its own richer field provenance
-(classification, confidence, extraction time, and source). Those types and
-tests do not imply that contact extraction is enabled for live generic pages.
-Missing information is not fabricated.
+Each metadata, structured, and contact value retains its normalized value
+where applicable, source type/location, evidence reference, source URL,
+confidence, and discovery timestamp. Contact fields also retain extraction
+method, visibility, classification, and social platform where applicable.
+Evidence and confidence describe where a value was found; they are not
+verification or intent scores. Conflicting metadata is retained as separate
+fields. Missing values are shown as unavailable and are never fabricated.
 
 ## Extending the architecture
 
 For each new page family or platform:
 
 1. Review the exact public/access context and site-specific restrictions.
-2. Add a narrow policy rule and explicit capabilities; preserve generic
-   behavior only for its limited metadata/heading scope.
+2. Add a narrow policy rule and explicit capabilities; preserve the generic
+   adapter's public-context checks and data boundaries.
 3. Add an adapter with explicit origin matching, page types, and capabilities.
 4. Add sanitized fixtures for supported, blocked, private, missing, and
    changed-layout cases.
@@ -126,6 +138,5 @@ For each new page family or platform:
    and field provenance.
 6. Perform real browser validation only after authorization and policy review.
 
-Marketplace listing interpretation, buyer/seller classification, contact
-discovery, social association, lead scoring, Dexie repositories, and CSV export
-remain separate future modules.
+Marketplace listing interpretation, buyer/seller classification, lead
+scoring, Dexie repositories, and CSV export remain separate future modules.

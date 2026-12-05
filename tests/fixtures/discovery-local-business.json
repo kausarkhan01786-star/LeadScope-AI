@@ -1,0 +1,38 @@
+{
+  "sourceUrl": "https://harbor-cafe.example/contact",
+  "pageTitle": "Harbor Cafe",
+  "metadata": [],
+  "canonicalUrl": null,
+  "visibleText": "Harbor Cafe is a local business serving the community.",
+  "headings": [{ "level": 1, "text": "Harbor Cafe" }],
+  "visibleLinks": [
+    { "href": "mailto:sales@harbor-cafe.example", "text": "Public sales contact" }
+  ],
+  "jsonLd": [
+    {
+      "@context": "https://schema.org",
+      "@type": "LocalBusiness",
+      "name": "Harbor Cafe",
+      "email": "invalid@@harbor-cafe.example",
+      "telephone": "12345",
+      "url": "https://harbor-cafe.example/contact",
+      "address": {
+        "@type": "PostalAddress",
+        "streetAddress": "42 Harbor Road",
+        "addressLocality": "Example Bay"
+      },
+      "contactPoint": {
+        "@type": "ContactPoint",
+        "email": "team@harbor-cafe.example",
+        "telephone": "+1-555-010-0456",
+        "person": {
+          "@type": "Person",
+          "email": "sales@harbor-cafe.example",
+          "telephone": "+1-555-010-0999"
+        }
+      }
+    }
+  ],
+  "microdata": [],
+  "rdfa": []
+}

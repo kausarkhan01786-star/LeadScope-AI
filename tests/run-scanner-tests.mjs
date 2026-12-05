@@ -12,7 +12,7 @@ const server = await createServer({
 const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document')
 const originalLocation = Object.getOwnPropertyDescriptor(globalThis, 'location')
 let readPageEligibility
-let readVisiblePageInformation
+let readPageDiscoverySnapshot
 
 function restoreGlobal(name, descriptor) {
   if (descriptor) {
@@ -28,17 +28,20 @@ async function loadFixture(filename) {
   )
 }
 
-function mockElement(tagName, text = '', content = '', hidden = false) {
+function mockElement(tagName, text = '', content = '', hidden = false, attributes = {}) {
   return {
     tagName: tagName.toUpperCase(),
     innerText: text,
     content,
     parentElement: null,
     hasAttribute(name) {
-      return hidden && name === 'hidden'
+      return (hidden && name === 'hidden') || Object.hasOwn(attributes, name)
     },
     getAttribute(name) {
-      return hidden && name === 'aria-hidden' ? 'true' : null
+      if (hidden && name === 'aria-hidden') {
+        return 'true'
+      }
+      return attributes[name] ?? null
     },
     getClientRects() {
       return hidden ? [] : [{}]
@@ -61,6 +64,14 @@ function mockDocument(fixture) {
     ['meta[name="description"]', fixture.pageDescription ?? null],
     ['meta[name="leadscope-page-type"]', fixture.pageTypeMarker ?? null],
   ])
+  const metadataElements = []
+  if (fixture.pageDescription) {
+    metadataElements.push(mockElement('meta', '', fixture.pageDescription, false, {
+      name: 'description',
+      content: fixture.pageDescription,
+    }))
+  }
+  const scripts = []
   let titleReads = 0
 
   const page = {
@@ -88,10 +99,22 @@ function mockDocument(fixture) {
       if (selector === 'h1, h2') {
         return headings
       }
+      if (selector === 'meta[name], meta[property]') {
+        return metadataElements
+      }
+      if (selector === 'link[rel~="canonical"][href]'
+        || selector === 'script[type="application/ld+json"]'
+        || selector === '[itemscope][itemtype]'
+        || selector === '[typeof]') {
+        return scripts
+      }
       if (selector === 'a[href]') {
         return links
       }
       return []
+    },
+    createTreeWalker() {
+      return { nextNode() { return null } }
     },
     get titleReads() {
       return titleReads
@@ -139,21 +162,21 @@ function createDependencies(fixture, readers = {}) {
         }
         return readPageEligibility(expectedOrigin, page)
       },
-      async readVisiblePageInformation(
+      async readPageDiscoverySnapshot(
         tabId,
         expectedOrigin,
         expectedSourceUrl,
       ) {
         assert.equal(tabId, 7)
         informationReadCount += 1
-        if (readers.readVisiblePageInformation) {
-          return readers.readVisiblePageInformation(
+        if (readers.readPageDiscoverySnapshot) {
+          return readers.readPageDiscoverySnapshot(
             expectedOrigin,
             expectedSourceUrl,
             page,
           )
         }
-        return readVisiblePageInformation(
+        return readPageDiscoverySnapshot(
           expectedOrigin,
           expectedSourceUrl,
           page,
@@ -169,19 +192,19 @@ try {
     controllerModule,
     policyModule,
     eligibilityModule,
-    informationModule,
+    discoveryModule,
     adapterModule,
   ] = await Promise.all([
     server.ssrLoadModule('/src/scanner/manual-scan-controller.ts'),
     server.ssrLoadModule('/src/scanner/website-policy-registry.ts'),
     server.ssrLoadModule('/src/content/read-page-eligibility.ts'),
-    server.ssrLoadModule('/src/content/read-visible-page-information.ts'),
+    server.ssrLoadModule('/src/content/read-page-discovery-snapshot.ts'),
     server.ssrLoadModule('/src/adapters/generic-website-adapter.ts'),
   ])
   const { runManualScan } = controllerModule
   const { evaluateWebsitePolicy, getWebsitePolicyRule } = policyModule
   readPageEligibility = eligibilityModule.readPageEligibility
-  readVisiblePageInformation = informationModule.readVisiblePageInformation
+  readPageDiscoverySnapshot = discoveryModule.readPageDiscoverySnapshot
   const { adapterRegistry, runAdapter } = adapterModule
   const publicFixture = await loadFixture('generic-page-public.json')
   const privateFixture = await loadFixture('generic-page-private.json')
@@ -205,11 +228,10 @@ try {
         assert.deepEqual(result.supportedCapabilities, [
           'page-metadata',
           'visible-page-information',
+          'structured-data-discovery',
+          'public-business-contacts',
+          'social-links',
         ])
-        assert.equal(
-          result.supportedCapabilities.includes('public-business-contacts'),
-          false,
-        )
         assert.equal(
           JSON.stringify(result).includes('Hidden confidential heading'),
           false,
@@ -259,7 +281,7 @@ try {
             readerCalls += 1
             throw new Error('Must not execute')
           },
-          async readVisiblePageInformation() {
+          async readPageDiscoverySnapshot() {
             readerCalls += 1
             throw new Error('Must not execute')
           },
@@ -287,7 +309,7 @@ try {
             readerCalls += 1
             throw new Error('Blocked host must not reach a reader.')
           },
-          async readVisiblePageInformation() {
+          async readPageDiscoverySnapshot() {
             readerCalls += 1
             throw new Error('Blocked host must not reach a reader.')
           },
@@ -374,12 +396,12 @@ try {
     },
     async function sameOriginNavigationDuringReadDoesNotReturnPageFields() {
       const mock = createDependencies(publicFixture, {
-        readVisiblePageInformation(expectedOrigin, _expectedSourceUrl, page) {
+        readPageDiscoverySnapshot(expectedOrigin, _expectedSourceUrl, page) {
           Object.defineProperty(globalThis, 'location', {
             configurable: true,
             value: new URL('https://alpha.example.test/private'),
           })
-          return readVisiblePageInformation(
+          return readPageDiscoverySnapshot(
             expectedOrigin,
             publicFixture.sourceUrl,
             page,
@@ -405,6 +427,7 @@ try {
         domain: 'docs.example.org',
         origin: 'https://docs.example.org',
         pageType: 'general-page',
+        discoveredAt: '2026-12-05T00:00:00.000Z',
         requestedCapabilities: policy.capabilities,
       }
 
@@ -437,6 +460,7 @@ try {
         domain: 'docs.example.org',
         origin: 'https://docs.example.org',
         pageType: 'general-page',
+        discoveredAt: '2026-12-05T00:00:00.000Z',
         requestedCapabilities: policy.capabilities,
       }
       const adapter = adapterRegistry.select(policy, context)
@@ -466,8 +490,14 @@ try {
               expectedOriginMatches: true,
               pageContext: 'private-or-authenticated',
               pageTypeMarker: null,
-              pageDescription: null,
+              pageType: 'general-page',
+              visibleText: '',
+              links: [],
               headings: [],
+              metadata: [],
+              structuredObservations: [],
+              structuredDataStatus: 'none',
+              businessContextEvidence: null,
               reason: 'Private context',
             },
           },
@@ -484,7 +514,7 @@ try {
       assert.equal(result.sourceUrl, 'https://alpha.example.test/about')
       assert.deepEqual(
         result.extractedFields.map((field) => field.name),
-        ['Page description', 'Visible heading', 'Visible heading'],
+        ['page-title', 'meta-description'],
       )
       for (const field of result.extractedFields) {
         assert.equal(field.sourceUrl, result.sourceUrl)
@@ -506,7 +536,7 @@ try {
         `return (${readPageEligibility.toString()})`,
       )()
       const serializedInformationReader = new Function(
-        `return (${readVisiblePageInformation.toString()})`,
+        `return (${readPageDiscoverySnapshot.toString()})`,
       )()
       const eligibility = serializedEligibilityReader(
         'https://alpha.example.test',
@@ -522,6 +552,7 @@ try {
       assert.equal(information.pageContext, 'public-candidate')
       assert.equal(information.pageTitle, publicFixture.pageTitle)
       assert.equal(information.headings.length, 2)
+      assert.equal(information.metadata.some((item) => item.type === 'meta-description'), true)
     },
     async function failedInjectionHasExplicitSafeErrorState() {
       const mock = createDependencies(publicFixture, {
@@ -534,7 +565,22 @@ try {
       assert.equal(result.scanStatus, 'permission-required')
       assert.equal(result.pageTitle, null)
       assert.equal(result.extractedFields.length, 0)
+      assert.equal(result.discovery, null)
       assert.match(result.message, /Access denied/)
+    },
+    async function failedDiscoveryInjectionReturnsNoPageData() {
+      const mock = createDependencies(publicFixture, {
+        readPageDiscoverySnapshot() {
+          throw new controllerModule.ScannerAccessError('Discovery access denied.')
+        },
+      })
+      const result = await runManualScan(mock.dependencies)
+
+      assert.equal(result.scanStatus, 'permission-required')
+      assert.equal(result.pageTitle, null)
+      assert.equal(result.extractedFields.length, 0)
+      assert.equal(result.discovery, null)
+      assert.match(result.message, /Discovery access denied/)
     },
   ]
 

@@ -2,13 +2,17 @@ import type {
   ExtractedField,
   PageType,
   WebsitePolicyDecision,
-  VisiblePageInformationResult,
 } from '../scanner/types'
+import type {
+  PageDiscoveryResult,
+  PageDiscoverySnapshot,
+} from '../discovery/types'
 
 export type AdapterCapability =
   | 'page-eligibility'
   | 'page-metadata'
   | 'visible-page-information'
+  | 'structured-data-discovery'
   | 'visible-listing-fields'
   | 'public-business-contacts'
   | 'social-links'
@@ -19,12 +23,14 @@ export interface AdapterContext {
   domain: string
   origin: string
   pageType: PageType
+  discoveredAt: string
   requestedCapabilities: readonly AdapterCapability[]
-  observation?: VisiblePageInformationResult
+  observation?: PageDiscoverySnapshot
 }
 
 export interface AdapterOutput {
   extractedFields: readonly ExtractedField[]
+  discovery: PageDiscoveryResult
 }
 
 export interface WebsiteAdapter {

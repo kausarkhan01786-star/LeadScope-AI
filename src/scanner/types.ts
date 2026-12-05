@@ -1,4 +1,9 @@
 import type { AdapterCapability } from '../adapters/types'
+import type { PageDiscoveryResult, PageDiscoverySnapshot } from '../discovery/types'
+import type {
+  EvidenceReference,
+  EvidenceSourceType,
+} from '../shared/evidence'
 
 export const pageTypes = [
   'general-page',
@@ -58,10 +63,17 @@ export interface WebsitePolicyDecision {
 export interface ExtractedField {
   name: string
   value: string
+  normalizedValue: string | null
   sourceUrl: string
   visibility: 'public-visible' | 'public-metadata'
   extractionMethod: string
   adapterId: string
+  sourceType: EvidenceSourceType
+  sourceLocation: string
+  evidenceReference: string
+  evidence: readonly EvidenceReference[]
+  confidence: number
+  discoveredAt: string
 }
 
 export interface ScanProvenance {
@@ -84,6 +96,7 @@ export interface ScanResult {
   policy: WebsitePolicyDecision
   supportedCapabilities: readonly AdapterCapability[]
   extractedFields: readonly ExtractedField[]
+  discovery: PageDiscoveryResult | null
   provenance: ScanProvenance
   message: string
 }
@@ -97,14 +110,4 @@ export interface PageEligibilityReadResult {
   reason: string | null
 }
 
-export interface VisiblePageInformationResult {
-  pageTitle: string | null
-  sourceUrl: string
-  domain: string
-  expectedOriginMatches: boolean
-  pageContext: PageContextStatus
-  pageTypeMarker: string | null
-  pageDescription: string | null
-  headings: readonly string[]
-  reason: string | null
-}
+export type PageDiscoveryReadResult = PageDiscoverySnapshot

@@ -9,6 +9,7 @@ import {
   UsersRound,
 } from 'lucide-react'
 import { CurrentPageCard } from './components/CurrentPageCard'
+import { ContactExtractionPanel } from './components/ContactExtractionPanel'
 import { Brand, DemoBadge } from '../shared/components/Brand'
 import { MetricCard } from '../shared/components/MetricCard'
 import { demoLeads, isHighPotential, isNewThisWeek } from '../shared/demo-data'
@@ -37,7 +38,13 @@ function capabilityLabel(capability: string): string {
     case 'page-metadata':
       return 'Page metadata'
     case 'visible-page-information':
-      return 'Visible headings'
+      return 'Visible page information'
+    case 'structured-data-discovery':
+      return 'Business structured data'
+    case 'public-business-contacts':
+      return 'Public business contacts'
+    case 'social-links':
+      return 'Public social links'
     default:
       return capability
   }
@@ -95,7 +102,7 @@ export function PopupApp() {
         </span>
       </div>
       <p className="scan-disclaimer">
-        Manual and read-only. Generic scans observe limited page metadata and visible headings only.
+        Manual and read-only.         Manual scans discover approved metadata, visible information, public business contacts, and business-related structured data.
       </p>
       {scanResult && (
         <section
@@ -130,7 +137,7 @@ export function PopupApp() {
               : <p>None for this page.</p>}
           </div>
           <div className="scan-observed-fields">
-            <strong>Observed page information</strong>
+            <strong>Discovered metadata</strong>
             {scanResult.extractedFields.length > 0
               ? (
                 <ul>
@@ -139,16 +146,44 @@ export function PopupApp() {
                       <span>{field.name}</span>
                       <p>{field.value}</p>
                       <small>
-                        {field.visibility} · {field.extractionMethod} · {field.sourceUrl}
+                        {field.sourceType} · {field.sourceLocation} · {field.evidenceReference} · {Math.round(field.confidence * 100)}% confidence
                       </small>
                     </li>
                   ))}
                 </ul>
               )
-              : <p>No visible page information was returned.</p>}
+              : <p>No page metadata was discovered.</p>}
           </div>
+          {scanResult.discovery && (
+            <>
+              <div className="scan-observed-fields">
+                <strong>Structured business information</strong>
+                {scanResult.discovery.structuredBusinessFields.length > 0
+                  ? (
+                    <ul>
+                      {scanResult.discovery.structuredBusinessFields.map((field, index) => (
+                        <li key={`${field.type}-${field.normalizedValue}-${index}`}>
+                          <span>{field.type}</span>
+                          <p>{field.value}</p>
+                          <small>
+                            {field.sourceType} · {field.sourceLocation} · {field.evidenceReference} · {Math.round(field.confidence * 100)}% confidence
+                          </small>
+                        </li>
+                      ))}
+                    </ul>
+                  )
+                  : <p>No supported structured business fields were found.</p>}
+                <small>Structured data: {scanResult.discovery.structuredDataStatus}</small>
+              </div>
+              <ContactExtractionPanel
+                result={scanResult.discovery.contacts}
+                sourceUrl={scanResult.discovery.sourceUrl}
+                extractedAt={scanResult.discovery.discoveredAt}
+              />
+            </>
+          )}
           <p className="scan-data-boundary">
-            Contact discovery and marketplace extraction are not enabled in this phase.
+            Public page data is not independently verified. Marketplace extraction remains disabled.
           </p>
         </section>
       )}

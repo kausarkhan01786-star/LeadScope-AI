@@ -1,0 +1,58 @@
+{
+  "sourceUrl": "https://northwind.example/about?campaign=fixture",
+  "pageTitle": "Northwind Studio | About",
+  "metadata": [
+    { "attribute": "name", "key": "description", "content": "A public design studio supporting local businesses." },
+    { "attribute": "property", "key": "og:title", "content": "Northwind Studio — Design" },
+    { "attribute": "property", "key": "og:description", "content": "Business design and identity services." },
+    { "attribute": "property", "key": "og:url", "content": "https://northwind.example/about" },
+    { "attribute": "property", "key": "og:site_name", "content": "Northwind Studio" },
+    { "attribute": "name", "key": "twitter:title", "content": "Northwind Studio official" },
+    { "attribute": "name", "key": "twitter:description", "content": "Public contact information." },
+    { "attribute": "name", "key": "twitter:url", "content": "https://northwind.example/about" },
+    { "attribute": "name", "key": "twitter:site", "content": "@northwind" },
+    { "attribute": "name", "key": "application-name", "content": "Northwind" }
+  ],
+  "canonicalUrl": "https://northwind.example/about",
+  "visibleText": "Northwind Studio is a business design studio. Email hello@northwind.example or call +1 555 010 0123.",
+  "headings": [
+    { "level": 1, "text": "Northwind Studio" },
+    { "level": 2, "text": "Business design services" }
+  ],
+  "visibleLinks": [
+    { "href": "mailto:hello@northwind.example", "text": "Email Northwind" },
+    { "href": "tel:+15550100123", "text": "Call our office" },
+    { "href": "https://www.linkedin.com/company/northwind-studio?ref=footer", "text": "LinkedIn" },
+    { "href": "https://northwind.example/services", "text": "Official website" }
+  ],
+  "jsonLd": [
+    {
+      "@context": "https://schema.org",
+      "@type": "Organization",
+      "name": "Northwind Studio",
+      "description": "Internal annotation private-script@northwind.example",
+      "employee": {
+        "@type": "Person",
+        "name": "Private profile",
+        "email": "private-person@northwind.example"
+      },
+      "email": "hello@northwind.example",
+      "telephone": "+1 555 010 0123",
+      "url": "https://northwind.example/company",
+      "sameAs": [
+        "https://linkedin.com/company/northwind-studio",
+        "https://notlinkedin.example/northwind"
+      ],
+      "address": {
+        "@type": "PostalAddress",
+        "streetAddress": "10 Example Street",
+        "addressLocality": "Example City",
+        "addressRegion": "CA",
+        "postalCode": "90000",
+        "addressCountry": "US"
+      }
+    }
+  ],
+  "microdata": [],
+  "rdfa": []
+}

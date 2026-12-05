@@ -1,0 +1,24 @@
+{
+  "sourceUrl": "https://brightline.example/about",
+  "pageTitle": "Brightline Services",
+  "metadata": [],
+  "canonicalUrl": null,
+  "visibleText": "Brightline Services is a professional business.",
+  "headings": [{ "level": 1, "text": "Brightline Services" }],
+  "visibleLinks": [],
+  "jsonLd": [],
+  "microdata": [
+    {
+      "type": "https://schema.org/Organization",
+      "properties": [
+        { "name": "name", "value": "Brightline Services" },
+        { "name": "email", "value": "hello@brightline.example" },
+        { "name": "telephone", "value": "+1 555 010 0789" },
+        { "name": "url", "value": "https://brightline.example/business" },
+        { "name": "sameAs", "value": "https://www.facebook.com/brightline" },
+        { "name": "address", "value": "8 Market Street, Example Town" }
+      ]
+    }
+  ],
+  "rdfa": []
+}

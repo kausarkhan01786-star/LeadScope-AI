@@ -1,4 +1,8 @@
 import type { PageType } from '../scanner/types'
+import type {
+  EvidenceReference,
+  EvidenceSourceType,
+} from '../shared/evidence'
 
 export type ContactClassification = 'business' | 'individual' | 'unknown'
 
@@ -28,10 +32,14 @@ export interface ContactField<Type extends ContactFieldType = ContactFieldType> 
   normalizedValue: string | null
   sourceUrl: string
   extractionMethod: string
-  visibility: 'public-visible'
+  visibility: 'public-visible' | 'public-structured'
   confidence: number
   extractedAt: string
   classification: ContactClassification
+  sourceType: EvidenceSourceType
+  sourceLocation: string
+  evidenceReference: string
+  evidence: readonly EvidenceReference[]
   socialPlatform?: SocialPlatform
 }
 
@@ -68,4 +76,5 @@ export interface ContactPageSnapshot {
     href: string
     text: string
   }[]
+  businessContextEvidence?: string | null
 }

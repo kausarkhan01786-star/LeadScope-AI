@@ -1,0 +1,12 @@
+{
+  "sourceUrl": "https://malformed.example/",
+  "pageTitle": "",
+  "metadata": [],
+  "canonicalUrl": null,
+  "visibleText": "",
+  "headings": [],
+  "visibleLinks": [],
+  "jsonLd": ["{ not valid JSON"],
+  "microdata": [],
+  "rdfa": []
+}
